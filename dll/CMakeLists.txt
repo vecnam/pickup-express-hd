@@ -32,6 +32,7 @@ add_library(pxhd_core STATIC
   src/image.cpp
   src/png_writer.cpp
   src/capture.cpp
+  src/video.cpp
 )
 target_include_directories(pxhd_core PUBLIC src)
 target_compile_definitions(pxhd_core PUBLIC UNICODE _UNICODE)
@@ -52,6 +53,7 @@ add_executable(pxhd_tests
   tests/test_log.cpp
   tests/test_image.cpp
   tests/test_png_writer.cpp
+  tests/test_video.cpp
 )
 target_link_libraries(pxhd_tests PRIVATE pxhd_core)
 add_test(NAME pxhd_tests COMMAND pxhd_tests)
