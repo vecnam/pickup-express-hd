@@ -1,21 +1,33 @@
 import hashlib
 import os
 import stat
+import struct
 from pathlib import Path
 
 import pytest
 
 from tools import setup as hd
+from tools.patch_exe import LAA_FLAG, ORIGINAL_TABLE, TABLE_OFFSET
 
 SYS_D3D8 = Path(r"C:\Windows\SysWOW64\d3d8.dll")  # DLL 32 bits que exporta Direct3DCreate8
 needs_sys_dll = pytest.mark.skipif(not SYS_D3D8.exists(), reason="precisa do Windows 64 bits")
 GAME = os.environ.get("PXHD_GAME_DIR")
 
 
+def make_fake_pe_exe() -> bytes:
+    buf = bytearray(TABLE_OFFSET + 24)
+    buf[0:2] = b"MZ"
+    struct.pack_into("<I", buf, 0x3C, 0x80)
+    buf[0x80:0x84] = b"PE\0\0"
+    struct.pack_into("<H", buf, 0x80 + 22, 0x010F)
+    struct.pack_into("<6I", buf, TABLE_OFFSET, *(v for pair in ORIGINAL_TABLE for v in pair))
+    return bytes(buf)
+
+
 def make_game(root: Path) -> tuple[Path, dict[str, str]]:
     game = root / "Pickup Express"
     (game / "Menu").mkdir(parents=True)
-    files = {"Pickup.exe": b"exe", "Cc.dll": b"cc", "gtDirect3D8.dll": b"gt"}
+    files = {"Pickup.exe": make_fake_pe_exe(), "Cc.dll": b"cc", "gtDirect3D8.dll": b"gt"}
     for name, data in files.items():
         (game / name).write_bytes(data)
     (game / "Menu" / "back.gti").write_bytes(b"gti")
@@ -75,10 +87,13 @@ def test_run_setup_creates_copy_and_never_touches_game(tmp_path):
     game, expected = make_game(tmp_path)
     before = {p: p.stat().st_mtime_ns for p in game.rglob("*")}
     out = tmp_path / "Pickup Express HD"
-    report = hd.run_setup(game, out, SYS_D3D8, force=False, expected=expected)
+    report = hd.run_setup(game, out, SYS_D3D8, force=False, expected=expected, resolution=(1920, 1080))
     assert {p: p.stat().st_mtime_ns for p in game.rglob("*")} == before
     assert (out / "Menu" / "back.gti").read_bytes() == b"gti"
     assert os.access(out / "Pickup.exe", os.W_OK)
+    patched = (out / "Pickup.exe").read_bytes()
+    assert struct.unpack_from("<6I", patched, TABLE_OFFSET) == (1280, 720, 1600, 900, 1920, 1080)
+    assert struct.unpack_from("<H", patched, 0x80 + 22)[0] & LAA_FLAG
     assert (out / "d3d8.dll").read_bytes() == SYS_D3D8.read_bytes()
     ini = (out / "pxhd.ini").read_bytes()
     assert ini[:2] == b"\xff\xfe"
@@ -86,6 +101,8 @@ def test_run_setup_creates_copy_and_never_touches_game(tmp_path):
     assert (out / "Jogar.bat").is_file() and (out / "Jogar em janela.bat").is_file()
     assert (out / "setup-report.txt").is_file()
     assert any("d3d8.dll" in line for line in report)
+    assert any("1920x1080" in line for line in report)
+    assert any("LAA" in line for line in report)
 
 
 @needs_sys_dll
@@ -106,6 +123,25 @@ def test_main_reports_error_with_exit_code_2(tmp_path, capsys):
     assert "pasta do jogo não encontrada" in capsys.readouterr().err
 
 
+def test_main_rejects_bad_resolution(tmp_path, capsys):
+    code = hd.main(["--game", str(tmp_path), "--resolution", "1920"])
+    assert code == 2
+    assert "resolução" in capsys.readouterr().err
+
+
 @pytest.mark.skipif(not GAME, reason="defina PXHD_GAME_DIR com a pasta do jogo original")
 def test_real_game_is_supported_version():
     assert hd.verify_game(Path(GAME)) == []
+
+
+@needs_sys_dll
+@pytest.mark.skipif(not GAME, reason="defina PXHD_GAME_DIR com a pasta do jogo original")
+def test_real_game_setup_patches_exe_and_laa(tmp_path):
+    game = Path(GAME)
+    out = tmp_path / "Pickup Express HD"
+    hd.run_setup(game, out, SYS_D3D8, force=False, resolution=(2560, 1440))
+    patched = (out / "Pickup.exe").read_bytes()
+    assert struct.unpack_from("<6I", patched, TABLE_OFFSET) == (1600, 900, 1920, 1080, 2560, 1440)
+    pe = struct.unpack_from("<I", patched, 0x3C)[0]
+    assert struct.unpack_from("<H", patched, pe + 22)[0] & LAA_FLAG
+    assert hd.verify_game(game) == []

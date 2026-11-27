@@ -1,7 +1,7 @@
 """Cria a cópia "Pickup Express HD" a partir da pasta original do jogo.
 
 Uso:
-    python tools/setup.py --game "C:\\caminho\\Pickup Express" [--out PASTA] [--dll CAMINHO] [--force]
+    python tools/setup.py --game "C:\\caminho\\Pickup Express" [--out PASTA] [--dll CAMINHO] [--resolution LxA] [--force]
 
 Nunca grava nada na pasta original.
 """
@@ -18,6 +18,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tools.patch_exe import patch_exe, primary_resolution, resolution_entries  # noqa: E402
 from tools.pe import MACHINE_I386, pe_exports, pe_machine, sha256_file  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -139,8 +140,32 @@ def write_launchers(out_dir: Path) -> list[str]:
     return list(files)
 
 
+def parse_resolution(text: str) -> tuple[int, int]:
+    w_s, sep, h_s = text.lower().strip().partition("x")
+    if not sep:
+        raise SetupError(f"resolução inválida '{text}' (use LARGURAxALTURA, ex.: 1920x1080)")
+    try:
+        w, h = int(w_s), int(h_s)
+    except ValueError as e:
+        raise SetupError(f"resolução inválida '{text}' (use LARGURAxALTURA, ex.: 1920x1080)") from e
+    if w <= 0 or h <= 0:
+        raise SetupError(f"resolução inválida '{text}' (use valores positivos)")
+    return w, h
+
+
+def patch_copy_exe(out_dir: Path, entries: list[tuple[int, int]]) -> str:
+    exe_path = Path(out_dir) / "Pickup.exe"
+    try:
+        patched = patch_exe(exe_path.read_bytes(), entries)
+    except ValueError as e:
+        raise SetupError(f"falha ao patchear Pickup.exe: {e}") from e
+    exe_path.write_bytes(patched)
+    return sha256_file(exe_path)
+
+
 def run_setup(game_dir: Path, out_dir: Path, dll: Path, force: bool,
-              expected: dict[str, str] = KNOWN_FILES) -> list[str]:
+              expected: dict[str, str] = KNOWN_FILES,
+              resolution: tuple[int, int] | None = None) -> list[str]:
     """Cria a cópia e devolve as linhas do relatório. Levanta SetupError se algo impedir."""
     game_dir, out_dir = Path(game_dir), Path(out_dir)
     if not game_dir.is_dir():
@@ -152,20 +177,29 @@ def run_setup(game_dir: Path, out_dir: Path, dll: Path, force: bool,
     if out_dir.exists() and not force:
         raise SetupError(f"{out_dir} já existe; use --force para recriar (o pxhd.ini é mantido)")
     check_space(out_dir, folder_size(game_dir) + SPACE_MARGIN)
+    res = resolution or primary_resolution()
+    try:
+        entries = resolution_entries(*res)
+    except ValueError as e:
+        raise SetupError(str(e)) from e
     preserved_ini = None
     if out_dir.exists():
         ini = out_dir / "pxhd.ini"
         preserved_ini = ini.read_bytes() if ini.is_file() else None
         shutil.rmtree(out_dir, onexc=_make_writable_and_retry)
     copy_game(game_dir, out_dir)
+    exe_hash = patch_copy_exe(out_dir, entries)
     dll_hash = install_dll(dll, out_dir)
     write_ini(out_dir, preserved_ini)
     launchers = write_launchers(out_dir)
+    res_list = ", ".join(f"{w}x{h}" for w, h in entries)
     report = [
         f"PickUp Express HD: setup em {dt.datetime.now():%Y-%m-%d %H:%M:%S}",
         f"jogo: {game_dir.resolve()}",
         f"cópia: {out_dir.resolve()}",
         *(f"conferido {name}: {digest}" for name, digest in expected.items()),
+        f"resoluções: {res_list}",
+        f"Pickup.exe patcheado (LAA): SHA-256 {exe_hash}",
         f"d3d8.dll: {Path(dll).resolve()} (SHA-256 {dll_hash})",
         "pxhd.ini: " + ("mantido da instalação anterior" if preserved_ini is not None else "padrão"),
         "atalhos: " + ", ".join(launchers),
@@ -179,11 +213,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--game", required=True, type=Path, help="pasta do jogo original")
     parser.add_argument("--out", type=Path, help='pasta da cópia (padrão: "Pickup Express HD" ao lado da original)')
     parser.add_argument("--dll", type=Path, default=DEFAULT_DLL, help="d3d8.dll compilado (padrão: build/Release/d3d8.dll)")
+    parser.add_argument("--resolution", help="resolução nativa LxA (padrão: monitor principal)")
     parser.add_argument("--force", action="store_true", help="recria a cópia se ela já existir (mantém o pxhd.ini)")
     args = parser.parse_args(argv)
     out_dir = args.out or args.game.resolve().parent / DEFAULT_OUT_NAME
     try:
-        report = run_setup(args.game, out_dir, args.dll, args.force)
+        res = parse_resolution(args.resolution) if args.resolution is not None else None
+        report = run_setup(args.game, out_dir, args.dll, args.force, resolution=res)
     except SetupError as e:
         print(f"ERRO: {e}", file=sys.stderr)
         return 2
