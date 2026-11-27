@@ -22,6 +22,17 @@ CRITICAL_SECTION g_cs;
 LARGE_INTEGER g_freq, g_t0;
 LONG g_recv_count = 0;
 bool g_ready = false;
+// Modo "só Radmin" (arquivo pxnet-so-radmin.txt na pasta do jogo): o jogo só fala com endereços 26.x.x.x,
+// como se o outro PC estivesse em outra cidade. Pacotes de/para a rede local são descartados.
+bool g_only_radmin = false;
+
+bool allowed(const sockaddr* sa) {
+    if (!g_only_radmin || !sa || sa->sa_family != AF_INET) return true;
+    const unsigned char* b = reinterpret_cast<const unsigned char*>(&reinterpret_cast<const sockaddr_in*>(sa)->sin_addr);
+    if (b[0] == 26 || b[0] == 127) return true;
+    if (b[0] == 255 && b[1] == 255 && b[2] == 255 && b[3] == 255) return true;  // broadcast
+    return b[0] == 0 && b[1] == 0 && b[2] == 0 && b[3] == 0;
+}
 
 void init();
 INIT_ONCE g_once = INIT_ONCE_STATIC_INIT;
@@ -143,6 +154,11 @@ void open_log() {
     logf("pxnet: log de rede do PickUp Express, %04d-%02d-%02d %02d:%02d:%02d", st.wYear, st.wMonth, st.wDay,
          st.wHour, st.wMinute, st.wSecond);
     logf("DLL carregada; o resto aparece quando o jogo usar a rede (menu multiplayer)");
+    if (char* slash = strrchr(logpath, '\\')) {
+        strcpy_s(slash + 1, MAX_PATH - (slash + 1 - logpath), "pxnet-so-radmin.txt");
+        g_only_radmin = GetFileAttributesA(logpath) != INVALID_FILE_ATTRIBUTES;
+    }
+    logf("modo só Radmin: %s", g_only_radmin ? "LIGADO (só endereços 26.x.x.x)" : "desligado");
 }
 
 void init() {
@@ -207,6 +223,12 @@ int WSAAPI x_recv(SOCKET s, char* buf, int len, int flags) {
 }
 
 int WSAAPI x_sendto(SOCKET s, const char* buf, int len, int flags, const sockaddr* to, int tolen) {
+    if (!allowed(to)) {  // modo só Radmin: finge que mandou
+        char a[64];
+        addr_str(to, tolen, a, sizeof a);
+        logf("sendto(%u) -> %-21s %4d bytes DESCARTADO (só Radmin)", (unsigned)s, a, len);
+        return len;
+    }
     int r = real<decltype(&x_sendto)>("sendto")(s, buf, len, flags, to, tolen);
     int err = r < 0 ? WSAGetLastError() : 0;
     char a[64], d[256];
@@ -219,11 +241,24 @@ int WSAAPI x_sendto(SOCKET s, const char* buf, int len, int flags, const sockadd
 }
 
 int WSAAPI x_recvfrom(SOCKET s, char* buf, int len, int flags, sockaddr* from, int* fromlen) {
-    int r = real<decltype(&x_recvfrom)>("recvfrom")(s, buf, len, flags, from, fromlen);
+    sockaddr_in local{};
+    int local_len = sizeof local;
+    sockaddr* src = from ? from : reinterpret_cast<sockaddr*>(&local);
+    int* srclen = from ? fromlen : &local_len;
+    int orig_len = srclen ? *srclen : 0;
+    int r;
+    for (;;) {
+        r = real<decltype(&x_recvfrom)>("recvfrom")(s, buf, len, flags, src, srclen);
+        if (r < 0 || allowed(src)) break;
+        char a[64];  // modo só Radmin: joga fora o pacote da rede local e lê o próximo
+        addr_str(src, srclen ? *srclen : 0, a, sizeof a);
+        logf("recvfrom(%u) <- %-21s %4d bytes DESCARTADO (só Radmin)", (unsigned)s, a, r);
+        if (srclen) *srclen = orig_len;
+    }
     int err = r < 0 ? WSAGetLastError() : 0;
     if (r >= 0) {
         char a[64], d[256];
-        addr_str(from, fromlen ? *fromlen : 0, a, sizeof a);
+        addr_str(src, srclen ? *srclen : 0, a, sizeof a);
         dump(buf, r, d, sizeof d);
         logf("recvfrom(%u) <- %-21s %4d bytes  %s", (unsigned)s, a, r, d);
     } else if (err != WSAEWOULDBLOCK) {
