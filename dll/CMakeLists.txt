@@ -25,10 +25,27 @@ set(UPSTREAM_SOURCES
   ${UPSTREAM}/source/interface_query.cpp
 )
 
+# Código nosso, testável sem o d3d8to9
+add_library(pxhd_core STATIC
+  src/config.cpp
+  src/log.cpp
+)
+target_include_directories(pxhd_core PUBLIC src)
+target_compile_definitions(pxhd_core PUBLIC UNICODE _UNICODE)
+target_compile_options(pxhd_core PUBLIC /utf-8 PRIVATE /W4)
+
+# O d3d8.dll: d3d8to9 (e, a partir da Task 5, os ganchos do mod)
 add_library(d3d8 SHARED ${UPSTREAM_SOURCES} ${UPSTREAM}/res/d3d8.def)
 target_include_directories(d3d8 PRIVATE ${UPSTREAM}/source ${UPSTREAM}/res)
-target_compile_definitions(d3d8 PRIVATE UNICODE _UNICODE $<$<CONFIG:Release>:D3D8TO9NOLOG>)
-target_compile_options(d3d8 PRIVATE /utf-8)
-target_link_libraries(d3d8 PRIVATE d3d9)
+target_compile_definitions(d3d8 PRIVATE $<$<CONFIG:Release>:D3D8TO9NOLOG>)
+target_link_libraries(d3d8 PRIVATE pxhd_core d3d9)
 
 enable_testing()
+
+add_executable(pxhd_tests
+  tests/test_main.cpp
+  tests/test_config.cpp
+  tests/test_log.cpp
+)
+target_link_libraries(pxhd_tests PRIVATE pxhd_core)
+add_test(NAME pxhd_tests COMMAND pxhd_tests)

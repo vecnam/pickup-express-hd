@@ -1,0 +1,34 @@
+#pragma once
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace pxhd {
+
+enum class LogLevel { Error = 0, Info = 1, Debug = 2 };
+
+struct Config {
+    unsigned screenshot_vk = 0x7B;      // VK_F12
+    std::vector<int> autoshot_seconds;  // crescente, sem repetição, de 1 a 3600
+    LogLevel log_level = LogLevel::Info;
+    bool safe_mode = false;
+};
+
+struct ConfigResult {
+    Config config;
+    std::vector<std::string> warnings;
+};
+
+using IniEntries = std::vector<std::pair<std::string, std::string>>;
+
+// Interpreta as entradas da seção [pxhd]. Valor inválido vira o padrão e gera aviso.
+ConfigResult parse_config(const IniEntries& entries);
+
+// "F1".."F12", "HOME", "END", "INSERT", "PAUSE", "SCROLL" -> código de tecla virtual.
+bool parse_vk_name(const std::string& name, unsigned& vk);
+
+// Lê as linhas "chave=valor" de uma seção de um .ini (ANSI ou UTF-16 com BOM).
+// Comentários (; ou #) e linhas sem '=' são ignorados. Arquivo ausente: lista vazia.
+IniEntries read_ini_section(const std::wstring& path, const wchar_t* section);
+
+}  // namespace pxhd
