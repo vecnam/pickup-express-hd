@@ -31,7 +31,7 @@ Deixar o *PickUp Express* (versão brasileira, Gugu Games, 2002) bonito num PC a
 | Renderizador | Plugin escolhido na janela "Escolha a placa de vídeo": `gtDirect3D8.dll` (Direct3D 8), `gtDirect3D.dll` e `gtDirect3D2.dll` (DirectDraw), `gt3DFX.dll` (Glide), `gtSoftware.dll`. Cada plugin exporta só `dllCreate`, `dllName` e `dllVer`. |
 | Direct3D | `gtDirect3D8.dll` importa de `d3d8.dll` apenas `Direct3DCreate8`. Um `d3d8.dll` na pasta do jogo é carregado no lugar do sistema. |
 | Projeção 3D | Feita **na CPU pelo motor** (`CcPolyVertex::Project`, `GtDevice::ProcessPoly`, `GtDevice::ClipPoly`). O renderizador recebe vértices já em coordenadas de tela, então o aspecto não se corrige na matriz de projeção do Direct3D, só na câmera do motor. |
-| HUD | Métodos virtuais `GtDevice::Blit*`, `BlitStretch*`, `BlitRotate*` e `Fill`, com fatores `GetXCorrection`/`GetYCorrection`. O exe usa dezenas de constantes 640/480, sinal de que o HUD trabalha num espaço virtual de 640x480. |
+| HUD | Métodos virtuais `GtDevice::Blit*`, `BlitStretch*`, `BlitRotate*` e `Fill`, com fatores `GetXCorrection`/`GetYCorrection`. **Não escala com a resolução** (testado em 2026-11-27: em 1440x1080 o HUD fica com o tamanho em pixels de 640x480). As constantes 640/480 do exe são dos menus, que sempre rodam num device 640x480. |
 | Câmera (IAT do exe) | `CcCamera::SetFov` em `0x0043D1AC`, `SetWindow` em `0x0043D264`, `SetCentre` em `0x0043D038`, `GtOpenDevice` em `0x0043D280` |
 | Resoluções | Tabela no `Pickup.exe` em VA `0x0043D8A8` (offset `0x3D8A8` no arquivo): 3 entradas de 8 bytes (largura e altura em `uint32`): 320x240, 640x480, 800x600. O menu mostra `Menu\res_320x240.gti`, `res_640x480.gti` e `res_800x600.gti`. |
 | Linha de comando | Formato `-opção valor` (parser em `0x004122E3`): `-driver <nome da DLL sem .dll>`, `-language <nome>`, `-windowed`, `-fullscreen`, `-disablemusic`, `-cdrun` e `-stdkeyboard`. Sem `-driver`, o jogo abre a janela "Escolha a placa de vídeo" e usa `gtSoftware` como padrão. |
@@ -111,7 +111,7 @@ No setup:  pasta original ─▶ tools/setup.py ─▶ "Pickup Express HD" (exe 
 
 | Chave | Padrão | Valores |
 |---|---|---|
-| `window_mode` | `fullscreen` | `fullscreen`, `borderless`, `windowed` |
+| `window_mode` | `auto` | `auto` (segue o atalho), `fullscreen`, `borderless`, `windowed` |
 | `msaa` | `4` | `0`, `2`, `4`, `8` |
 | `anisotropy` | `16` | `0`, `2`, `4`, `8`, `16` |
 | `vsync` | `1` | `0`, `1` |
@@ -217,11 +217,11 @@ Cada fase tem o seu plano de implementação e termina com algo jogável.
 
 1. **Fundação.** Instalar o toolchain. Compilar o fork do d3d8to9 como `d3d8.dll`, com `config` e `capture`. Escrever o `setup.py` mínimo (conferir, copiar, instalar a DLL, o `pxhd.ini` e os atalhos).
    *Pronto quando:* o jogo roda pelo nosso DLL, na resolução já configurada no jogo, com imagem igual à do Direct3D 8 do Windows (screenshots comparados no menu e numa corrida), o F12 salva PNG e o `pxhd.log` mostra a criação do device.
-2. **HD.** Patch da resolução e do LAA, imagens do menu, MSAA, anisotrópico, janela/borderless, vsync e limite de FPS.
+2. **HD.** Patch da resolução e do LAA, MSAA, anisotrópico, janela/borderless, vsync e limite de FPS. As imagens do menu de resolução foram para a fase 4 e o HUD em escala para a fase 3 (ver o plano 2).
    *Pronto quando:* o jogo roda na resolução nativa com MSAA e anisotrópico, aguenta 15 minutos de partida sem crash, a velocidade do jogo com e sem limite de FPS está medida e a LAN contra uma cópia sem mod funciona.
-3. **Widescreen.** Spike curto: instrumentar `SetFov`, `SetWindow`, `SetCentre` e `GtDevice::Blit*` para entender como o motor monta a câmera e o HUD. Depois implementar o Hor+ e o HUD e os menus em 4:3.
+3. **Widescreen e HUD.** Spike curto: instrumentar `SetFov`, `SetWindow`, `SetCentre` e `GtDevice::Blit*` para entender como o motor monta a câmera e o HUD. Depois implementar o Hor+, o HUD **em escala proporcional à resolução** e os menus em 4:3.
    *Pronto quando:* em 16:9 a altura visível é igual à do 4:3 com mais largura, o velocímetro e o minimapa continuam redondos e as telas de menu não esticam.
-4. **Texturas.** Levantar o id do ARGB8888 e o CRC do `.gti`. Escrever `gti.py` e `upscale.py` e integrar ao setup.
+4. **Texturas.** Levantar o id do ARGB8888 e o CRC do `.gti`. Escrever `gti.py` e `upscale.py` e integrar ao setup, incluindo as imagens do menu de resolução (vindas da fase 2).
    *Pronto quando:* as 830 texturas são convertidas, o log mostra que o jogo as carregou em ARGB8888 e o processo fica abaixo de ~1,5 GB de memória numa partida.
 5. **Efeitos e release.** Preset do ReShade, `docs/como-jogar.md`, README e primeira release no GitHub.
    *Pronto quando:* o preset liga e desliga por tecla, o jogo se mantém no limite de FPS configurado (60 por padrão) na resolução nativa com o preset ligado e o README explica a instalação do zero.
