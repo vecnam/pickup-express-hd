@@ -55,7 +55,7 @@ void logf(const char* fmt, ...) {
     QueryPerformanceCounter(&now);
     double t = double(now.QuadPart - g_t0.QuadPart) / double(g_freq.QuadPart);
     EnterCriticalSection(&g_cs);
-    fprintf(g_log, "[%9.3f] ", t);
+    fprintf(g_log, "[%9.3f] t%-5lu ", t, GetCurrentThreadId());
     va_list ap;
     va_start(ap, fmt);
     vfprintf(g_log, fmt, ap);
@@ -281,13 +281,32 @@ hostent* WSAAPI x_gethostbyname(const char* name) {
     return he;
 }
 
+// Correção: o jogo acha o servidor por IP, pergunta o nome desse IP (gethostbyaddr) e depois resolve o nome
+// de volta (gethostbyname). Com o Radmin o nome volta com vários IPs e o primeiro pode ser o da rede local
+// do host, inalcançável para quem está em outra cidade. Aqui o "nome" de um IP é o próprio IP em texto,
+// e o gethostbyname("26.x.x.x") devolve exatamente esse IP.
 hostent* WSAAPI x_gethostbyaddr(const char* addr, int len, int type) {
-    hostent* he = real<decltype(&x_gethostbyaddr)>("gethostbyaddr")(addr, len, type);
-    if (addr && len == 4) {
+    if (addr && len == 4 && type == AF_INET) {
+        thread_local char name[16];
+        thread_local char ip[4];
+        thread_local char* addrs[2];
+        thread_local char* aliases[1];
+        thread_local hostent he;
         const unsigned char* b = reinterpret_cast<const unsigned char*>(addr);
-        logf("gethostbyaddr(%u.%u.%u.%u) = %s", b[0], b[1], b[2], b[3], he && he->h_name ? he->h_name : "FALHOU");
+        snprintf(name, sizeof name, "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
+        memcpy(ip, addr, 4);
+        addrs[0] = ip;
+        addrs[1] = nullptr;
+        aliases[0] = nullptr;
+        he.h_name = name;
+        he.h_aliases = aliases;
+        he.h_addrtype = AF_INET;
+        he.h_length = 4;
+        he.h_addr_list = addrs;
+        logf("gethostbyaddr(%s) = \"%s\" (corrigido: nome = o próprio IP)", name, name);
+        return &he;
     }
-    return he;
+    return real<decltype(&x_gethostbyaddr)>("gethostbyaddr")(addr, len, type);
 }
 
 unsigned long WSAAPI x_inet_addr(const char* cp) {
