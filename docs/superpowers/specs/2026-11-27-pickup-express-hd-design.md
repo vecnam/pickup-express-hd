@@ -119,7 +119,7 @@ No setup:  pasta original ─▶ tools/setup.py ─▶ "Pickup Express HD" (exe 
 | `widescreen` | `hor_plus` | `hor_plus`, `off` |
 | `hud` | `center43` | `center43`, `stretch` |
 | `screenshot_key` | `F12` | Nome de tecla virtual |
-| `autoshot` | (vazio) | Lista de segundos contados a partir da criação do device, por exemplo `5,20,60`: tira screenshot nesses momentos |
+| `autoshot` | (vazio) | Lista de segundos contados a partir do primeiro device criado (o jogo cria outro ao entrar numa corrida), por exemplo `5,20,60`: tira screenshot nesses momentos |
 | `log_level` | `info` | `error`, `info`, `debug` |
 | `safe_mode` | `0` | `1` deixa só a conversão D3D8→D3D9 |
 

@@ -6,7 +6,8 @@
 
 namespace pxhd {
 
-// Screenshot do back buffer por tecla (só com a janela do jogo em foco) e em momentos fixos (autoshot).
+// Screenshot do back buffer por tecla (só com a janela do jogo em foco) e em momentos fixos (autoshot),
+// contados a partir do primeiro device criado no processo.
 // Enquanto configure() não for chamado, não faz nada (safe_mode).
 class Capture {
 public:

@@ -36,7 +36,7 @@ DEFAULT_INI = """\
 [pxhd]
 ; tecla de screenshot: F1..F12, HOME, END, INSERT, PAUSE ou SCROLL
 screenshot_key=F12
-; screenshots automáticos, em segundos desde a criação do device (ex.: 5,20,60)
+; screenshots automáticos, em segundos desde o primeiro device criado (ex.: 5,20,60)
 autoshot=
 ; quanto registrar no pxhd.log: error, info ou debug
 log_level=info

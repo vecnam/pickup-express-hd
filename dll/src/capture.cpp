@@ -27,8 +27,9 @@ void Capture::configure(unsigned screenshot_vk, std::vector<int> autoshot_second
 }
 
 void Capture::on_device_created() {
-    device_tick_ = GetTickCount64();
-    next_autoshot_ = 0;
+    // O jogo cria um device novo ao entrar numa corrida: o relógio do autoshot conta do primeiro device,
+    // senão cada autoshot seria regravado a cada troca de device.
+    if (device_tick_ == 0) device_tick_ = GetTickCount64();
 }
 
 void Capture::on_present(IDirect3DDevice9* device) {
