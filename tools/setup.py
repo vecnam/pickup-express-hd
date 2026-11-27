@@ -35,6 +35,16 @@ KNOWN_FILES = {
 DEFAULT_INI = """\
 ; PickUp Express HD: configuração do d3d8.dll do mod
 [pxhd]
+; modo da janela: auto (segue o atalho), fullscreen, borderless ou windowed
+window_mode=auto
+; antialiasing MSAA: 0, 2, 4 ou 8 (cai para o maior nível suportado pela GPU)
+msaa=4
+; filtro anisotrópico nas texturas: 0, 2, 4, 8 ou 16
+anisotropy=16
+; sincronização vertical: 0 (desligado) ou 1 (ligado)
+vsync=1
+; limite de FPS: 0 (sem limite) ou de 30 a 1000
+fps_limit=60
 ; tecla de screenshot: F1..F12, HOME, END, INSERT, PAUSE ou SCROLL
 screenshot_key=F12
 ; screenshots automáticos, em segundos desde o primeiro device criado (ex.: 5,20,60)

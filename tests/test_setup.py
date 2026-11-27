@@ -97,7 +97,9 @@ def test_run_setup_creates_copy_and_never_touches_game(tmp_path):
     assert (out / "d3d8.dll").read_bytes() == SYS_D3D8.read_bytes()
     ini = (out / "pxhd.ini").read_bytes()
     assert ini[:2] == b"\xff\xfe"
-    assert "screenshot_key=F12" in ini.decode("utf-16")
+    ini_text = ini.decode("utf-16")
+    for expected_line in ("window_mode=auto", "msaa=4", "anisotropy=16", "vsync=1", "fps_limit=60", "screenshot_key=F12"):
+        assert expected_line in ini_text
     assert (out / "Jogar.bat").is_file() and (out / "Jogar em janela.bat").is_file()
     assert (out / "setup-report.txt").is_file()
     assert any("d3d8.dll" in line for line in report)

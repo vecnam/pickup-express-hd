@@ -38,6 +38,48 @@ bool parse_int(const std::string& s, int& out) {
     return true;
 }
 
+bool parse_bool01(const std::string& value, bool& out) {
+    if (value == "0") {
+        out = false;
+        return true;
+    }
+    if (value == "1") {
+        out = true;
+        return true;
+    }
+    return false;
+}
+
+template <size_t N>
+bool parse_int_choice(const std::string& value, const int (&allowed)[N], int& out) {
+    int v = 0;
+    if (!parse_int(value, v)) return false;
+    for (int item : allowed) {
+        if (v == item) {
+            out = v;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool parse_window_mode(const std::string& value, WindowMode& out) {
+    const std::string v = to_lower(value);
+    static const std::pair<const char*, WindowMode> modes[] = {
+        {"auto", WindowMode::Auto},
+        {"fullscreen", WindowMode::Fullscreen},
+        {"borderless", WindowMode::Borderless},
+        {"windowed", WindowMode::Windowed},
+    };
+    for (const auto& [name, mode] : modes) {
+        if (v == name) {
+            out = mode;
+            return true;
+        }
+    }
+    return false;
+}
+
 std::vector<int> parse_autoshot(const std::string& value, std::vector<std::string>& warnings) {
     std::vector<int> secs;
     size_t start = 0;
@@ -93,7 +135,35 @@ ConfigResult parse_config(const IniEntries& entries) {
     for (const auto& [raw_key, raw_value] : entries) {
         const std::string key = to_lower(trim(raw_key));
         const std::string value = trim(raw_value);
-        if (key == "screenshot_key") {
+        if (key == "window_mode") {
+            if (!parse_window_mode(value, r.config.window_mode)) {
+                r.warnings.push_back("window_mode inválido: '" + value + "' (usando auto)");
+            }
+        } else if (key == "msaa") {
+            static constexpr int kAllowed[] = {0, 2, 4, 8};
+            if (!parse_int_choice(value, kAllowed, r.config.msaa)) {
+                r.warnings.push_back("msaa inválido: '" + value + "' (usando 4)");
+            }
+        } else if (key == "anisotropy") {
+            static constexpr int kAllowed[] = {0, 2, 4, 8, 16};
+            int v = 0;
+            if (parse_int_choice(value, kAllowed, v)) {
+                r.config.anisotropy = static_cast<unsigned>(v);
+            } else {
+                r.warnings.push_back("anisotropy inválido: '" + value + "' (usando 16)");
+            }
+        } else if (key == "vsync") {
+            if (!parse_bool01(value, r.config.vsync)) {
+                r.warnings.push_back("vsync inválido: '" + value + "' (usando 1)");
+            }
+        } else if (key == "fps_limit") {
+            int v = 0;
+            if (parse_int(value, v) && (v == 0 || (v >= 30 && v <= 1000))) {
+                r.config.fps_limit = v;
+            } else {
+                r.warnings.push_back("fps_limit inválido: '" + value + "' (usando 60)");
+            }
+        } else if (key == "screenshot_key") {
             unsigned vk = 0;
             if (parse_vk_name(value, vk)) {
                 r.config.screenshot_vk = vk;
@@ -114,11 +184,7 @@ ConfigResult parse_config(const IniEntries& entries) {
                 r.warnings.push_back("log_level inválido: '" + value + "' (usando info)");
             }
         } else if (key == "safe_mode") {
-            if (value == "0") {
-                r.config.safe_mode = false;
-            } else if (value == "1") {
-                r.config.safe_mode = true;
-            } else {
+            if (!parse_bool01(value, r.config.safe_mode)) {
                 r.warnings.push_back("safe_mode inválido: '" + value + "' (usando 0)");
             }
         } else {

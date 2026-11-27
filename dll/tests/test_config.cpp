@@ -10,6 +10,11 @@ using namespace pxhd;
 
 TEST(config_defaults_when_empty) {
     const auto r = parse_config({});
+    CHECK(r.config.window_mode == WindowMode::Auto);
+    CHECK(r.config.msaa == 4);
+    CHECK(r.config.anisotropy == 16);
+    CHECK(r.config.vsync);
+    CHECK(r.config.fps_limit == 60);
     CHECK(r.config.screenshot_vk == 0x7B);
     CHECK(r.config.autoshot_seconds.empty());
     CHECK(r.config.log_level == LogLevel::Info);
@@ -18,20 +23,58 @@ TEST(config_defaults_when_empty) {
 }
 
 TEST(config_reads_valid_values) {
-    const auto r = parse_config({{"screenshot_key", "F9"}, {"autoshot", "20, 5,60,5"}, {"log_level", "DEBUG"}, {"safe_mode", "1"}});
+    const auto r = parse_config({
+        {"window_mode", "Borderless"},
+        {"msaa", "8"},
+        {"anisotropy", "4"},
+        {"vsync", "0"},
+        {"fps_limit", "144"},
+        {"screenshot_key", "F9"},
+        {"autoshot", "20, 5,60,5"},
+        {"log_level", "DEBUG"},
+        {"safe_mode", "1"},
+    });
+    CHECK(r.config.window_mode == WindowMode::Borderless);
+    CHECK(r.config.msaa == 8);
+    CHECK(r.config.anisotropy == 4);
+    CHECK(!r.config.vsync);
+    CHECK(r.config.fps_limit == 144);
     CHECK(r.config.screenshot_vk == 0x78);
     CHECK((r.config.autoshot_seconds == std::vector<int>{5, 20, 60}));
     CHECK(r.config.log_level == LogLevel::Debug);
     CHECK(r.config.safe_mode);
     CHECK(r.warnings.empty());
+
+    CHECK(parse_config({{"window_mode", "fullscreen"}}).config.window_mode == WindowMode::Fullscreen);
+    CHECK(parse_config({{"window_mode", "windowed"}}).config.window_mode == WindowMode::Windowed);
+    CHECK(parse_config({{"window_mode", "AUTO"}}).config.window_mode == WindowMode::Auto);
+    CHECK(parse_config({{"msaa", "0"}, {"anisotropy", "0"}, {"fps_limit", "0"}}).warnings.empty());
 }
 
 TEST(config_invalid_values_fall_back_with_warning) {
-    const auto r = parse_config({{"screenshot_key", "F13"}, {"log_level", "verbose"}, {"safe_mode", "sim"}});
+    const auto r = parse_config({
+        {"window_mode", "full"},
+        {"msaa", "3"},
+        {"anisotropy", "32"},
+        {"vsync", "sim"},
+        {"fps_limit", "10"},
+        {"screenshot_key", "F13"},
+        {"log_level", "verbose"},
+        {"safe_mode", "sim"},
+    });
+    CHECK(r.config.window_mode == WindowMode::Auto);
+    CHECK(r.config.msaa == 4);
+    CHECK(r.config.anisotropy == 16);
+    CHECK(r.config.vsync);
+    CHECK(r.config.fps_limit == 60);
     CHECK(r.config.screenshot_vk == 0x7B);
     CHECK(r.config.log_level == LogLevel::Info);
     CHECK(!r.config.safe_mode);
-    CHECK(r.warnings.size() == 3);
+    CHECK(r.warnings.size() == 8);
+
+    const auto hi = parse_config({{"fps_limit", "1001"}});
+    CHECK(hi.config.fps_limit == 60);
+    CHECK(hi.warnings.size() == 1);
 }
 
 TEST(config_autoshot_skips_bad_items) {
@@ -41,7 +84,7 @@ TEST(config_autoshot_skips_bad_items) {
 }
 
 TEST(config_unknown_key_warns) {
-    const auto r = parse_config({{"msaa", "4"}});
+    const auto r = parse_config({{"chave_desconhecida", "4"}});
     CHECK(r.warnings.size() == 1);
 }
 

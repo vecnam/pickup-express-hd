@@ -6,8 +6,14 @@
 namespace pxhd {
 
 enum class LogLevel { Error = 0, Info = 1, Debug = 2 };
+enum class WindowMode { Auto = 0, Fullscreen = 1, Borderless = 2, Windowed = 3 };
 
 struct Config {
+    WindowMode window_mode = WindowMode::Auto;
+    int msaa = 4;
+    unsigned anisotropy = 16;
+    bool vsync = true;
+    int fps_limit = 60;
     unsigned screenshot_vk = 0x7B;      // VK_F12
     std::vector<int> autoshot_seconds;  // crescente, sem repetição, de 1 a 3600
     LogLevel log_level = LogLevel::Info;
