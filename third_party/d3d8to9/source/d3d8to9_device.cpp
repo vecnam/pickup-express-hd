@@ -417,6 +417,8 @@ HRESULT STDMETHODCALLTYPE Direct3DDevice8::CreateDepthStencilSurface(UINT Width,
 
 	*ppSurface = nullptr;
 
+	MultiSample = pxhd::depth_stencil_msaa(Width, Height, Format, MultiSample);
+
 	IDirect3DSurface9 *SurfaceInterface = nullptr;
 
 	const HRESULT hr = ProxyInterface->CreateDepthStencilSurface(Width, Height, Format, MultiSample, 0, ZBufferDiscarding, &SurfaceInterface, nullptr);
@@ -775,7 +777,7 @@ HRESULT STDMETHODCALLTYPE Direct3DDevice8::SetRenderState(D3DRENDERSTATETYPE Sta
 		Value = CalcDepthBias(Value, CurrentZBufferBitCount);
 		State = D3DRS_DEPTHBIAS;
 	default:
-		return ProxyInterface->SetRenderState(State, Value);
+		return ProxyInterface->SetRenderState(State, pxhd::render_state(State, Value));
 	}
 }
 HRESULT STDMETHODCALLTYPE Direct3DDevice8::GetRenderState(D3DRENDERSTATETYPE State, DWORD *pValue)

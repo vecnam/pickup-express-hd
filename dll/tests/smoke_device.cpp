@@ -71,6 +71,21 @@ TEST(smoke_device_autoshot_and_log) {
     int presents = 0;
     if (SUCCEEDED(hr)) {
         pxhd::on_device_created(dev, pp);
+        // Z-buffer criado depois do device (como faz o gtDirect3D8.dll) precisa casar o MSAA.
+        const D3DMULTISAMPLE_TYPE ds_ms = pxhd::depth_stencil_msaa(320, 240, D3DFMT_D16, D3DMULTISAMPLE_NONE);
+        IDirect3DSurface9* zs = nullptr;
+        CHECK(SUCCEEDED(dev->CreateDepthStencilSurface(320, 240, D3DFMT_D16, ds_ms, 0, TRUE, &zs, nullptr)));
+        if (zs) {
+            CHECK(SUCCEEDED(dev->SetDepthStencilSurface(zs)));
+        }
+        dev->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_XRGB(0, 128, 255), 1.0f, 0);
+        IDirect3DSurface9* back = nullptr;
+        if (pp.MultiSampleType != D3DMULTISAMPLE_NONE && SUCCEEDED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)) && back) {
+            D3DLOCKED_RECT lr = {};
+            CHECK(SUCCEEDED(pxhd::lock_msaa_surface(dev, back, &lr, nullptr, 0)));
+            CHECK(pxhd::unlock_msaa_surface(dev, back));
+            back->Release();
+        }
         const ULONGLONG start = GetTickCount64();
         while (GetTickCount64() - start < 1600) {
             dev->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_XRGB(0, 128, 255), 1.0f, 0);
@@ -80,6 +95,11 @@ TEST(smoke_device_autoshot_and_log) {
             }
             ++presents;
         }
+        if (zs) {
+            dev->SetDepthStencilSurface(nullptr);
+            zs->Release();
+        }
+        pxhd::on_device_releasing(dev);
         CHECK(presents <= 52);
         dev->Release();
     }

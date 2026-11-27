@@ -9,7 +9,7 @@ namespace pxhd {
 void on_create8();
 // Ajusta e registra os parâmetros D3D9 antes de criar o device.
 void before_create_device(IDirect3D9* d3d, UINT adapter, D3DDEVTYPE type, DWORD behavior, D3DPRESENT_PARAMETERS& pp);
-// Device D3D9 criado com sucesso: lê caps e ajusta janela/anisotropia.
+// Device D3D9 criado com sucesso: lê caps e ajusta janela/anisotropia/MSAA.
 void on_device_created(IDirect3DDevice9* device, const D3DPRESENT_PARAMETERS& pp);
 // Antes de cada Reset: libera recursos dependentes e aplica as regras em pp.
 void before_reset(D3DPRESENT_PARAMETERS& pp);
@@ -19,6 +19,13 @@ bool on_present(IDirect3DDevice9* device, const RECT*& dest);
 // Sobrescreve D3DTSS_MINFILTER e D3DTSS_MAXANISOTROPY conforme configuração e caps.
 DWORD min_filter(DWORD value);
 DWORD max_anisotropy(DWORD value);
+// Mantém D3DRS_MULTISAMPLEANTIALIAS ligado quando o backbuffer usa MSAA.
+DWORD render_state(D3DRENDERSTATETYPE state, DWORD value);
+// Ajusta o MultiSample de depth/stencil avulso para casar com o backbuffer.
+D3DMULTISAMPLE_TYPE depth_stencil_msaa(UINT width, UINT height, D3DFORMAT format, D3DMULTISAMPLE_TYPE requested);
+// Emula LockRect/UnlockRect em backbuffer MSAA via staging + quad 1:1.
+HRESULT lock_msaa_surface(IDirect3DDevice9* device, IDirect3DSurface9* surface, D3DLOCKED_RECT* locked, const RECT* rect, DWORD flags);
+bool unlock_msaa_surface(IDirect3DDevice9* device, IDirect3DSurface9* surface);
 // Referências extras mantidas pelo mod no IDirect3DDevice9 e liberação antes de destruir o device.
 DWORD device_extra_refs(IDirect3DDevice9* device);
 void on_device_releasing(IDirect3DDevice9* device);
