@@ -31,17 +31,18 @@ add_library(pxhd_core STATIC
   src/log.cpp
   src/image.cpp
   src/png_writer.cpp
+  src/capture.cpp
 )
 target_include_directories(pxhd_core PUBLIC src)
 target_compile_definitions(pxhd_core PUBLIC UNICODE _UNICODE)
 target_compile_options(pxhd_core PUBLIC /utf-8 PRIVATE /W4)
-target_link_libraries(pxhd_core PUBLIC windowscodecs)
+target_link_libraries(pxhd_core PUBLIC d3d9 windowscodecs)
 
-# O d3d8.dll: d3d8to9 (e, a partir da Task 5, os ganchos do mod)
-add_library(d3d8 SHARED ${UPSTREAM_SOURCES} ${UPSTREAM}/res/d3d8.def)
+# O d3d8.dll: d3d8to9 + os ganchos do mod
+add_library(d3d8 SHARED ${UPSTREAM_SOURCES} ${UPSTREAM}/res/d3d8.def src/pxhd.cpp)
 target_include_directories(d3d8 PRIVATE ${UPSTREAM}/source ${UPSTREAM}/res)
 target_compile_definitions(d3d8 PRIVATE $<$<CONFIG:Release>:D3D8TO9NOLOG>)
-target_link_libraries(d3d8 PRIVATE pxhd_core d3d9)
+target_link_libraries(d3d8 PRIVATE pxhd_core)
 
 enable_testing()
 
@@ -54,3 +55,9 @@ add_executable(pxhd_tests
 )
 target_link_libraries(pxhd_tests PRIVATE pxhd_core)
 add_test(NAME pxhd_tests COMMAND pxhd_tests)
+
+# Cria um device D3D9 de verdade: precisa de GPU e de uma sessão com área de trabalho
+add_executable(pxhd_smoke tests/test_main.cpp tests/smoke_device.cpp src/pxhd.cpp)
+target_include_directories(pxhd_smoke PRIVATE ${UPSTREAM}/source)
+target_link_libraries(pxhd_smoke PRIVATE pxhd_core)
+add_test(NAME pxhd_smoke COMMAND pxhd_smoke)

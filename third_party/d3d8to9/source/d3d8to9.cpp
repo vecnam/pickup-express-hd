@@ -5,6 +5,7 @@
 
 #include "d3dx9.hpp"
 #include "d3d8to9.hpp"
+#include "pxhd.hpp"
 
 PFN_D3DXAssembleShader D3DXAssembleShader = nullptr;
 PFN_D3DXDisassembleShader D3DXDisassembleShader = nullptr;
@@ -131,6 +132,7 @@ extern "C" void WINAPI DebugSetMute()
 
 extern "C" IDirect3D8 *WINAPI Direct3DCreate8(UINT SDKVersion)
 {
+	pxhd::on_create8();
 #ifndef D3D8TO9NOLOG
 	static bool LogMessageFlag = true;
 
