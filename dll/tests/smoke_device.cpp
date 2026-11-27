@@ -41,7 +41,7 @@ TEST(smoke_device_autoshot_and_log) {
     DeleteFileW(shot.c_str());
     {
         std::ofstream ini(dir + L"\\pxhd.ini", std::ios::binary);
-        ini << "[pxhd]\r\nautoshot=1\r\nlog_level=debug\r\n";
+        ini << "[pxhd]\r\nmsaa=4\r\nfps_limit=30\r\nautoshot=1\r\nlog_level=debug\r\n";
     }
     pxhd::on_create8();
 
@@ -64,19 +64,23 @@ TEST(smoke_device_autoshot_and_log) {
     pp.BackBufferHeight = 240;
     pp.BackBufferFormat = D3DFMT_X8R8G8B8;
     pp.hDeviceWindow = hwnd;
-    pxhd::before_create_device(pp, D3DADAPTER_DEFAULT, D3DCREATE_SOFTWARE_VERTEXPROCESSING);
+    pxhd::before_create_device(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, D3DCREATE_SOFTWARE_VERTEXPROCESSING, pp);
     IDirect3DDevice9* dev = nullptr;
     const HRESULT hr = d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, D3DCREATE_SOFTWARE_VERTEXPROCESSING, &pp, &dev);
     CHECK(SUCCEEDED(hr));
+    int presents = 0;
     if (SUCCEEDED(hr)) {
         pxhd::on_device_created(dev, pp);
         const ULONGLONG start = GetTickCount64();
         while (GetTickCount64() - start < 1600) {
             dev->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_XRGB(0, 128, 255), 1.0f, 0);
-            pxhd::on_present(dev);
-            dev->Present(nullptr, nullptr, nullptr, nullptr);
-            Sleep(16);
+            const RECT* dest = nullptr;
+            if (!pxhd::on_present(dev, dest)) {
+                dev->Present(nullptr, dest, nullptr, nullptr);
+            }
+            ++presents;
         }
+        CHECK(presents <= 52);
         dev->Release();
     }
     d3d->Release();
@@ -91,7 +95,9 @@ TEST(smoke_device_autoshot_and_log) {
         CHECK(px[center + 0] == 255 && px[center + 1] == 128 && px[center + 2] == 0);  // B, G, R
     }
     const std::string log = read_all(dir + L"\\pxhd.log");
+    const std::string expected_msaa = "msaa=" + std::to_string(static_cast<int>(pp.MultiSampleType));
     CHECK(log.find("CreateDevice:") != std::string::npos);
+    CHECK(log.find(expected_msaa) != std::string::npos);
     CHECK(log.find("device criado") != std::string::npos);
     CHECK(log.find("autoshot_1s.png") != std::string::npos);
 }

@@ -37,7 +37,7 @@ add_library(pxhd_core STATIC
 target_include_directories(pxhd_core PUBLIC src)
 target_compile_definitions(pxhd_core PUBLIC UNICODE _UNICODE)
 target_compile_options(pxhd_core PUBLIC /utf-8 PRIVATE /W4)
-target_link_libraries(pxhd_core PUBLIC d3d9 windowscodecs)
+target_link_libraries(pxhd_core PUBLIC d3d9 windowscodecs winmm)
 
 # O d3d8.dll: d3d8to9 + os ganchos do mod
 add_library(d3d8 SHARED ${UPSTREAM_SOURCES} ${UPSTREAM}/res/d3d8.def src/pxhd.cpp)

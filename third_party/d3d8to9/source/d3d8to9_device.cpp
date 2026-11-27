@@ -66,7 +66,7 @@ ULONG STDMETHODCALLTYPE Direct3DDevice8::AddRef()
 	ULONG LastRefCount = ProxyInterface->AddRef();
 
 	// Shaders and state blocks increase ref counter in d3d9 but not in d3d8
-	DWORD ExtraRefs = VertexShaderAndDeclarationCount + PixelShaderHandles.size() + StateBlockTokens.size();
+	DWORD ExtraRefs = VertexShaderAndDeclarationCount + PixelShaderHandles.size() + StateBlockTokens.size() + pxhd::device_extra_refs(ProxyInterface);
 	if (ExtraRefs <= LastRefCount)
 	{
 		LastRefCount = LastRefCount - ExtraRefs;
@@ -83,7 +83,7 @@ ULONG STDMETHODCALLTYPE Direct3DDevice8::Release()
 
 	// Shaders and StateBlocks are destroyed alongside the device that created them in D3D8 but not in D3D9
 	// so we need to Release any remaining shaders or state blocks when the device is released to mirror that behaviour
-	DWORD ExtraRefs = VertexShaderAndDeclarationCount + PixelShaderHandles.size() + StateBlockTokens.size();
+	DWORD ExtraRefs = VertexShaderAndDeclarationCount + PixelShaderHandles.size() + StateBlockTokens.size() + pxhd::device_extra_refs(ProxyInterface);
 	if (ExtraRefs <= LastRefCount)
 	{
 		LastRefCount = LastRefCount - ExtraRefs;
@@ -91,6 +91,7 @@ ULONG STDMETHODCALLTYPE Direct3DDevice8::Release()
 		{
 			// Release shaders and state blocks when only one reference is left
 			ReleaseShadersAndStateBlocks();
+			pxhd::on_device_releasing(ProxyInterface);
 		}
 	}
 
@@ -215,10 +216,19 @@ HRESULT STDMETHODCALLTYPE Direct3DDevice8::Reset(D3DPRESENT_PARAMETERS8 *pPresen
 	ConvertPresentParameters(*pPresentationParameters, PresentParams);
 	pxhd::before_reset(PresentParams);
 
-	const HRESULT hr = ProxyInterface->Reset(&PresentParams);
+	const D3DPRESENT_PARAMETERS RequestedParams = PresentParams;
+	HRESULT hr = ProxyInterface->Reset(&PresentParams);
+	if (FAILED(hr) && PresentParams.MultiSampleType != D3DMULTISAMPLE_NONE)
+	{
+		PresentParams = RequestedParams;
+		PresentParams.MultiSampleType = D3DMULTISAMPLE_NONE;
+		PresentParams.MultiSampleQuality = 0;
+		hr = ProxyInterface->Reset(&PresentParams);
+	}
 
 	if (SUCCEEDED(hr))
 	{
+		pxhd::on_device_created(ProxyInterface, PresentParams);
 		// The default value of D3DRS_POINTSIZE_MIN is 0.0f in D3D8,
 		// whereas in D3D9 it is 1.0f, so adjust it as needed
 		ProxyInterface->SetRenderState(D3DRS_POINTSIZE_MIN, (DWORD) 0.0f);
@@ -234,7 +244,8 @@ HRESULT STDMETHODCALLTYPE Direct3DDevice8::Present(const RECT *pSourceRect, cons
 {
 	UNREFERENCED_PARAMETER(pDirtyRegion);
 
-	pxhd::on_present(ProxyInterface);
+	if (pxhd::on_present(ProxyInterface, pDestRect))
+		return D3D_OK;
 	return ProxyInterface->Present(pSourceRect, pDestRect, hDestWindowOverride, nullptr);
 }
 HRESULT STDMETHODCALLTYPE Direct3DDevice8::GetBackBuffer(UINT iBackBuffer, D3DBACKBUFFER_TYPE Type, IDirect3DSurface8 **ppBackBuffer)
@@ -1008,7 +1019,12 @@ HRESULT STDMETHODCALLTYPE Direct3DDevice8::SetTextureStageState(DWORD Stage, D3D
 			Value = D3DTEXF_LINEAR;
 		return ProxyInterface->SetSamplerState(Stage, D3DSAMP_MAGFILTER, Value);
 	case D3DTSS_MINFILTER:
-		return ProxyInterface->SetSamplerState(Stage, D3DSAMP_MINFILTER, Value);
+	{
+		const DWORD filtered = pxhd::min_filter(Value);
+		if (filtered == D3DTEXF_ANISOTROPIC && Value != D3DTEXF_ANISOTROPIC)
+			ProxyInterface->SetSamplerState(Stage, D3DSAMP_MAXANISOTROPY, pxhd::max_anisotropy(1));
+		return ProxyInterface->SetSamplerState(Stage, D3DSAMP_MINFILTER, filtered);
+	}
 	case D3DTSS_MIPFILTER:
 		return ProxyInterface->SetSamplerState(Stage, D3DSAMP_MIPFILTER, Value);
 	case D3DTSS_MIPMAPLODBIAS:
@@ -1016,7 +1032,7 @@ HRESULT STDMETHODCALLTYPE Direct3DDevice8::SetTextureStageState(DWORD Stage, D3D
 	case D3DTSS_MAXMIPLEVEL:
 		return ProxyInterface->SetSamplerState(Stage, D3DSAMP_MAXMIPLEVEL, Value);
 	case D3DTSS_MAXANISOTROPY:
-		return ProxyInterface->SetSamplerState(Stage, D3DSAMP_MAXANISOTROPY, Value);
+		return ProxyInterface->SetSamplerState(Stage, D3DSAMP_MAXANISOTROPY, pxhd::max_anisotropy(Value));
 	default:
 		return ProxyInterface->SetTextureStageState(Stage, Type, Value);
 	}

@@ -180,11 +180,19 @@ HRESULT STDMETHODCALLTYPE Direct3D8::CreateDevice(UINT Adapter, D3DDEVTYPE Devic
 
 	D3DPRESENT_PARAMETERS PresentParams;
 	ConvertPresentParameters(*pPresentationParameters, PresentParams);
-	pxhd::before_create_device(PresentParams, Adapter, BehaviorFlags);
+	pxhd::before_create_device(ProxyInterface, Adapter, DeviceType, BehaviorFlags, PresentParams);
 
 	IDirect3DDevice9 *DeviceInterface = nullptr;
 
-	const HRESULT hr = ProxyInterface->CreateDevice(Adapter, DeviceType, hFocusWindow, BehaviorFlags, &PresentParams, &DeviceInterface);
+	const D3DPRESENT_PARAMETERS RequestedParams = PresentParams;
+	HRESULT hr = ProxyInterface->CreateDevice(Adapter, DeviceType, hFocusWindow, BehaviorFlags, &PresentParams, &DeviceInterface);
+	if (FAILED(hr) && PresentParams.MultiSampleType != D3DMULTISAMPLE_NONE)
+	{
+		PresentParams = RequestedParams;
+		PresentParams.MultiSampleType = D3DMULTISAMPLE_NONE;
+		PresentParams.MultiSampleQuality = 0;
+		hr = ProxyInterface->CreateDevice(Adapter, DeviceType, hFocusWindow, BehaviorFlags, &PresentParams, &DeviceInterface);
+	}
 	if (FAILED(hr))
 		return hr;
 
