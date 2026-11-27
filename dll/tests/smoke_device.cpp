@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <d3d9.h>
 
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -71,10 +72,12 @@ TEST(smoke_device_autoshot_and_log) {
     int presents = 0;
     if (SUCCEEDED(hr)) {
         pxhd::on_device_created(dev, pp);
-        // Z-buffer criado depois do device (como faz o gtDirect3D8.dll) precisa casar o MSAA.
-        const D3DMULTISAMPLE_TYPE ds_ms = pxhd::depth_stencil_msaa(320, 240, D3DFMT_D16, D3DMULTISAMPLE_NONE);
+        // Z-buffer avulso (gtDirect3D8 usa o tamanho do modo do monitor, maior que o backbuffer em windowed/borderless).
+        const D3DMULTISAMPLE_TYPE ds_ms = pxhd::depth_stencil_msaa(640, 480, D3DFMT_D16, D3DMULTISAMPLE_NONE);
+        // Com MSAA divergente o D3D9 descarta os DrawPrimitive em alguns drivers; aqui o tipo precisa ser o do device.
+        CHECK(ds_ms == pp.MultiSampleType);
         IDirect3DSurface9* zs = nullptr;
-        CHECK(SUCCEEDED(dev->CreateDepthStencilSurface(320, 240, D3DFMT_D16, ds_ms, 0, TRUE, &zs, nullptr)));
+        CHECK(SUCCEEDED(dev->CreateDepthStencilSurface(640, 480, D3DFMT_D16, ds_ms, 0, TRUE, &zs, nullptr)));
         if (zs) {
             CHECK(SUCCEEDED(dev->SetDepthStencilSurface(zs)));
         }
@@ -86,15 +89,69 @@ TEST(smoke_device_autoshot_and_log) {
             CHECK(pxhd::unlock_msaa_surface(dev, back));
             back->Release();
         }
+        // Reproduz o caminho do gtDirect3D8.dll: VB dinâmico (0x144) + Texture + DrawPrimitive após LockRect.
+        struct V0144 {
+            float x, y, z, rhw;
+            D3DCOLOR diffuse;
+            float u, v;
+        };
+        IDirect3DVertexBuffer9* vb = nullptr;
+        IDirect3DTexture9* tex = nullptr;
+        CHECK(SUCCEEDED(dev->CreateVertexBuffer(6 * sizeof(V0144), D3DUSAGE_WRITEONLY | D3DUSAGE_DYNAMIC,
+                                                D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1, D3DPOOL_DEFAULT, &vb, nullptr)));
+        CHECK(SUCCEEDED(dev->CreateTexture(8, 8, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &tex, nullptr)));
+        if (tex) {
+            D3DLOCKED_RECT tlr = {};
+            if (SUCCEEDED(tex->LockRect(0, &tlr, nullptr, 0))) {
+                for (int row = 0; row < 8; ++row) {
+                    auto* dst = reinterpret_cast<DWORD*>(static_cast<BYTE*>(tlr.pBits) + row * tlr.Pitch);
+                    for (int col = 0; col < 8; ++col) dst[col] = 0xFFFFFFFFu;
+                }
+                tex->UnlockRect(0);
+            }
+        }
+        auto draw_test_quad = [&]() {
+            if (!vb || !tex) return;
+            void* vp = nullptr;
+            if (SUCCEEDED(vb->Lock(0, 6 * sizeof(V0144), &vp, D3DLOCK_DISCARD | D3DLOCK_NOSYSLOCK))) {
+                const V0144 q[6] = {
+                    {10.0f, 10.0f, 0.5f, 1.0f, D3DCOLOR_ARGB(255, 255, 255, 0), 0.0f, 0.0f},
+                    {70.0f, 10.0f, 0.5f, 1.0f, D3DCOLOR_ARGB(255, 255, 255, 0), 1.0f, 0.0f},
+                    {10.0f, 70.0f, 0.5f, 1.0f, D3DCOLOR_ARGB(255, 255, 255, 0), 0.0f, 1.0f},
+                    {70.0f, 10.0f, 0.5f, 1.0f, D3DCOLOR_ARGB(255, 255, 255, 0), 1.0f, 0.0f},
+                    {70.0f, 70.0f, 0.5f, 1.0f, D3DCOLOR_ARGB(255, 255, 255, 0), 1.0f, 1.0f},
+                    {10.0f, 70.0f, 0.5f, 1.0f, D3DCOLOR_ARGB(255, 255, 255, 0), 0.0f, 1.0f},
+                };
+                memcpy(vp, q, sizeof(q));
+                vb->Unlock();
+            }
+            dev->SetRenderState(D3DRS_ZENABLE, TRUE);
+            dev->SetRenderState(D3DRS_ZFUNC, D3DCMP_ALWAYS);
+            dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+            dev->SetRenderState(D3DRS_MULTISAMPLEANTIALIAS, pxhd::render_state(D3DRS_MULTISAMPLEANTIALIAS, FALSE));
+            dev->SetTexture(0, tex);
+            dev->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_MODULATE);
+            dev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+            dev->SetTextureStageState(0, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
+            dev->SetStreamSource(0, vb, 0, sizeof(V0144));
+            dev->SetFVF(D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1);
+            CHECK(SUCCEEDED(dev->DrawPrimitive(D3DPT_TRIANGLELIST, 0, 2)));
+        };
         const ULONGLONG start = GetTickCount64();
         while (GetTickCount64() - start < 1600) {
             dev->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_XRGB(0, 128, 255), 1.0f, 0);
+            if (SUCCEEDED(dev->BeginScene())) {
+                draw_test_quad();
+                dev->EndScene();
+            }
             const RECT* dest = nullptr;
             if (!pxhd::on_present(dev, dest)) {
                 dev->Present(nullptr, dest, nullptr, nullptr);
             }
             ++presents;
         }
+        if (tex) tex->Release();
+        if (vb) vb->Release();
         if (zs) {
             dev->SetDepthStencilSurface(nullptr);
             zs->Release();
@@ -113,6 +170,8 @@ TEST(smoke_device_autoshot_and_log) {
     if (px.size() == static_cast<size_t>(w) * h * 4 && w && h) {
         const size_t center = (static_cast<size_t>(h / 2) * w + w / 2) * 4;
         CHECK(px[center + 0] == 255 && px[center + 1] == 128 && px[center + 2] == 0);  // B, G, R
+        const size_t quad = (40u * w + 40u) * 4;
+        CHECK(px[quad + 0] == 0 && px[quad + 1] == 255 && px[quad + 2] == 255);  // quad amarelo do DrawPrimitive
     }
     const std::string log = read_all(dir + L"\\pxhd.log");
     const std::string expected_msaa = "msaa=" + std::to_string(static_cast<int>(pp.MultiSampleType));

@@ -203,6 +203,7 @@ void setup_window(HWND hwnd, const D3DPRESENT_PARAMETERS& pp) {
     const bool has_mon = GetMonitorInfoW(mon, &mi) != FALSE;
 
     if (g_config.window_mode == WindowMode::Borderless && has_mon) {
+        SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, reinterpret_cast<LONG_PTR>(GetStockObject(BLACK_BRUSH)));
         LONG style = GetWindowLongW(hwnd, GWL_STYLE);
         style = (style & ~(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU)) | WS_POPUP;
         SetWindowLongW(hwnd, GWL_STYLE, style);
@@ -362,6 +363,7 @@ void before_create_device(IDirect3D9* d3d, UINT adapter, D3DDEVTYPE type, DWORD 
 void on_device_created(IDirect3DDevice9* device, const D3DPRESENT_PARAMETERS& pp) {
     release_aux_swap();
     release_msaa_staging();
+    g_logged_msaa_lock = false;
     g_last_win_w = 0;
     g_last_win_h = 0;
     g_last_dest = {};
@@ -498,7 +500,8 @@ D3DMULTISAMPLE_TYPE depth_stencil_msaa(UINT width, UINT height, D3DFORMAT format
     if (g_config.safe_mode || requested != D3DMULTISAMPLE_NONE || g_msaa_type == D3DMULTISAMPLE_NONE) {
         return requested;
     }
-    if (width == g_src_w && height == g_src_h) {
+    // Em windowed/borderless o gtDirect3D8 cria o Z-buffer com o tamanho do desktop (>= backbuffer).
+    if (width >= g_src_w && height >= g_src_h) {
         return g_msaa_type;
     }
     return requested;
