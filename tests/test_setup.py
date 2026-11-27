@@ -98,7 +98,7 @@ def test_run_setup_creates_copy_and_never_touches_game(tmp_path):
     ini = (out / "pxhd.ini").read_bytes()
     assert ini[:2] == b"\xff\xfe"
     ini_text = ini.decode("utf-16")
-    for expected_line in ("window_mode=auto", "msaa=4", "anisotropy=16", "vsync=1", "fps_limit=60", "screenshot_key=F12"):
+    for expected_line in ("window_mode=auto", "msaa=4", "anisotropy=16", "vsync=1", "fps_limit=0", "screenshot_key=F12"):
         assert expected_line in ini_text
     assert (out / "Jogar.bat").is_file() and (out / "Jogar em janela.bat").is_file()
     assert (out / "setup-report.txt").is_file()

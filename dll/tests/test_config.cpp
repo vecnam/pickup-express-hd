@@ -14,7 +14,7 @@ TEST(config_defaults_when_empty) {
     CHECK(r.config.msaa == 4);
     CHECK(r.config.anisotropy == 16);
     CHECK(r.config.vsync);
-    CHECK(r.config.fps_limit == 60);
+    CHECK(r.config.fps_limit == 0);
     CHECK(r.config.screenshot_vk == 0x7B);
     CHECK(r.config.autoshot_seconds.empty());
     CHECK(r.config.log_level == LogLevel::Info);
@@ -66,14 +66,14 @@ TEST(config_invalid_values_fall_back_with_warning) {
     CHECK(r.config.msaa == 4);
     CHECK(r.config.anisotropy == 16);
     CHECK(r.config.vsync);
-    CHECK(r.config.fps_limit == 60);
+    CHECK(r.config.fps_limit == 0);
     CHECK(r.config.screenshot_vk == 0x7B);
     CHECK(r.config.log_level == LogLevel::Info);
     CHECK(!r.config.safe_mode);
     CHECK(r.warnings.size() == 8);
 
     const auto hi = parse_config({{"fps_limit", "1001"}});
-    CHECK(hi.config.fps_limit == 60);
+    CHECK(hi.config.fps_limit == 0);
     CHECK(hi.warnings.size() == 1);
 }
 

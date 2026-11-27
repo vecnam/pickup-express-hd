@@ -44,7 +44,7 @@ anisotropy=16
 ; sincronização vertical: 0 (desligado) ou 1 (ligado)
 vsync=1
 ; limite de FPS: 0 (sem limite) ou de 30 a 1000
-fps_limit=60
+fps_limit=0
 ; tecla de screenshot: F1..F12, HOME, END, INSERT, PAUSE ou SCROLL
 screenshot_key=F12
 ; screenshots automáticos, em segundos desde o primeiro device criado (ex.: 5,20,60)

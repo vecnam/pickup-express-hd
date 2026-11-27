@@ -13,7 +13,7 @@ struct Config {
     int msaa = 4;
     unsigned anisotropy = 16;
     bool vsync = true;
-    int fps_limit = 60;
+    int fps_limit = 0;
     unsigned screenshot_vk = 0x7B;      // VK_F12
     std::vector<int> autoshot_seconds;  // crescente, sem repetição, de 1 a 3600
     LogLevel log_level = LogLevel::Info;

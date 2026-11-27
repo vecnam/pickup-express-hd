@@ -161,7 +161,7 @@ ConfigResult parse_config(const IniEntries& entries) {
             if (parse_int(value, v) && (v == 0 || (v >= 30 && v <= 1000))) {
                 r.config.fps_limit = v;
             } else {
-                r.warnings.push_back("fps_limit inválido: '" + value + "' (usando 60)");
+                r.warnings.push_back("fps_limit inválido: '" + value + "' (usando 0)");
             }
         } else if (key == "screenshot_key") {
             unsigned vk = 0;
