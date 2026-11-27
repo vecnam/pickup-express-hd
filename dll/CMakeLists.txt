@@ -29,10 +29,13 @@ set(UPSTREAM_SOURCES
 add_library(pxhd_core STATIC
   src/config.cpp
   src/log.cpp
+  src/image.cpp
+  src/png_writer.cpp
 )
 target_include_directories(pxhd_core PUBLIC src)
 target_compile_definitions(pxhd_core PUBLIC UNICODE _UNICODE)
 target_compile_options(pxhd_core PUBLIC /utf-8 PRIVATE /W4)
+target_link_libraries(pxhd_core PUBLIC windowscodecs)
 
 # O d3d8.dll: d3d8to9 (e, a partir da Task 5, os ganchos do mod)
 add_library(d3d8 SHARED ${UPSTREAM_SOURCES} ${UPSTREAM}/res/d3d8.def)
@@ -46,6 +49,8 @@ add_executable(pxhd_tests
   tests/test_main.cpp
   tests/test_config.cpp
   tests/test_log.cpp
+  tests/test_image.cpp
+  tests/test_png_writer.cpp
 )
 target_link_libraries(pxhd_tests PRIVATE pxhd_core)
 add_test(NAME pxhd_tests COMMAND pxhd_tests)
