@@ -55,6 +55,7 @@ def parse_script(script: str) -> list[tuple[str, object]]:
         if not raw:
             continue
         cmd, _, arg = raw.partition(" ")
+        cmd = cmd.lower()
         arg = arg.strip()
         if cmd == "wait":
             steps.append(("wait", float(arg)))
@@ -64,6 +65,17 @@ def parse_script(script: str) -> list[tuple[str, object]]:
             steps.append(("shot", arg))
         elif cmd == "keys":
             steps.append(("keys", parse_keys(arg)))
+        elif cmd == "hold":
+            parts = arg.split()
+            if len(parts) != 2:
+                raise ValueError(f"uso: hold TECLA SEGUNDOS (recebeu {arg!r})")
+            key_name = parts[0].upper()
+            if key_name not in KEYS:
+                raise ValueError(f"tecla desconhecida: {key_name}")
+            secs = float(parts[1])
+            if secs <= 0:
+                raise ValueError(f"duração inválida: {parts[1]}")
+            steps.append(("hold", (key_name, secs)))
         else:
             raise ValueError(f"comando desconhecido: {cmd!r}")
     return steps
@@ -126,13 +138,29 @@ def find_window(pid: int, timeout: float = 30.0) -> int:
     raise RuntimeError("a janela do jogo não apareceu")
 
 
-def send_key(name: str) -> None:
+def key_event(name: str, up: bool) -> None:
     scan, extended, vk = KEYS[name]
     flags = (KEYEVENTF_EXTENDEDKEY if extended else 0) | (0 if vk else KEYEVENTF_SCANCODE)
-    for up in (False, True):
-        event = INPUT(type=1)
-        event.u.ki = KEYBDINPUT(vk, scan, flags | (KEYEVENTF_KEYUP if up else 0), 0, 0)
-        user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(INPUT))
+    if up:
+        flags |= KEYEVENTF_KEYUP
+    event = INPUT(type=1)
+    event.u.ki = KEYBDINPUT(vk, scan, flags, 0, 0)
+    user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(INPUT))
+
+
+def send_key(name: str) -> None:
+    key_event(name, False)
+    time.sleep(0.06)
+    key_event(name, True)
+    time.sleep(0.06)
+
+
+def hold_key(name: str, duration: float) -> None:
+    key_event(name, False)
+    try:
+        time.sleep(duration)
+    finally:
+        key_event(name, True)
         time.sleep(0.06)
 
 
@@ -184,6 +212,11 @@ def main(argv: list[str] | None = None) -> int:
                 for key in arg:
                     send_key(key)
                     time.sleep(0.4)
+            elif kind == "hold":
+                key_name, secs = arg
+                user32.SetForegroundWindow(hwnd)
+                time.sleep(0.3)
+                hold_key(key_name, secs)
             elif kind == "shot":
                 image = grab_client(hwnd)
                 path = args.out / f"{arg}.png"

@@ -29,6 +29,7 @@ D3DDEVTYPE g_devtype = D3DDEVTYPE_HAL;
 
 unsigned g_max_aniso = 1;
 bool g_borderless_active = false;
+bool g_borderless_verified = false;
 D3DSWAPEFFECT g_swap_effect = D3DSWAPEFFECT_DISCARD;
 UINT g_src_w = 0;
 UINT g_src_h = 0;
@@ -328,6 +329,7 @@ void on_device_created(IDirect3DDevice9* device, const D3DPRESENT_PARAMETERS& pp
     g_swap_effect = pp.SwapEffect;
     g_present_interval = pp.PresentationInterval;
     g_borderless_active = (g_config.window_mode == WindowMode::Borderless) && pp.Windowed && hwnd != nullptr;
+    g_borderless_verified = false;
     setup_window(hwnd, pp);
 }
 
@@ -343,6 +345,7 @@ void before_reset(D3DPRESENT_PARAMETERS& pp) {
     g_swap_effect = pp.SwapEffect;
     g_present_interval = pp.PresentationInterval;
     g_borderless_active = (g_config.window_mode == WindowMode::Borderless) && pp.Windowed && g_device_hwnd != nullptr;
+    g_borderless_verified = false;
     log_params("Reset", pp);
 }
 
@@ -363,6 +366,21 @@ bool on_present(IDirect3DDevice9* device, const RECT*& dest) {
     }
 
     if (g_borderless_active && device && g_device_hwnd && g_src_w > 0 && g_src_h > 0) {
+        if (!g_borderless_verified && !IsIconic(g_device_hwnd)) {
+            g_borderless_verified = true;
+            MONITORINFO mi = {sizeof(mi)};
+            RECT cur_client = {};
+            if (GetMonitorInfoW(MonitorFromWindow(g_device_hwnd, MONITOR_DEFAULTTONEAREST), &mi) &&
+                GetClientRect(g_device_hwnd, &cur_client)) {
+                const int mon_w = mi.rcMonitor.right - mi.rcMonitor.left;
+                const int mon_h = mi.rcMonitor.bottom - mi.rcMonitor.top;
+                if (cur_client.right != mon_w || cur_client.bottom != mon_h) {
+                    D3DPRESENT_PARAMETERS tmp = {};
+                    tmp.Windowed = TRUE;
+                    setup_window(g_device_hwnd, tmp);
+                }
+            }
+        }
         RECT client = {};
         if (GetClientRect(g_device_hwnd, &client) && client.right > 0 && client.bottom > 0) {
             const RECT fitted = fit_rect(static_cast<int>(g_src_w), static_cast<int>(g_src_h), client.right, client.bottom);
