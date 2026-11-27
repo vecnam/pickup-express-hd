@@ -1,0 +1,27 @@
+# build
+/build/
+
+# Python
+__pycache__/
+.pytest_cache/
+
+# Nada do jogo entra no repo, nem por engano
+*.exe
+*.dll
+*.gti
+*.ccf
+*.tcfg
+*.vcfg
+*.avi
+*.avs
+*.wav
+*.lang
+*.spn
+*.fnt
+*.cfg
+
+# Saídas do mod
+pxhd.log
+pxhd.ini
+screenshots/
+setup-report.txt

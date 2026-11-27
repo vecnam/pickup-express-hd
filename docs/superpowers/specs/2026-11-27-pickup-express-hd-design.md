@@ -34,7 +34,9 @@ Deixar o *PickUp Express* (versão brasileira, Gugu Games, 2002) bonito num PC a
 | HUD | Métodos virtuais `GtDevice::Blit*`, `BlitStretch*`, `BlitRotate*` e `Fill`, com fatores `GetXCorrection`/`GetYCorrection`. O exe usa dezenas de constantes 640/480, sinal de que o HUD trabalha num espaço virtual de 640x480. |
 | Câmera (IAT do exe) | `CcCamera::SetFov` em `0x0043D1AC`, `SetWindow` em `0x0043D264`, `SetCentre` em `0x0043D038`, `GtOpenDevice` em `0x0043D280` |
 | Resoluções | Tabela no `Pickup.exe` em VA `0x0043D8A8` (offset `0x3D8A8` no arquivo): 3 entradas de 8 bytes (largura e altura em `uint32`): 320x240, 640x480, 800x600. O menu mostra `Menu\res_320x240.gti`, `res_640x480.gti` e `res_800x600.gti`. |
-| Linha de comando | O exe aceita `windowed`, `fullscreen`, `driver`, `language`, `disablemusic`, `cdrun` e `stdkeyboard` (parser em `0x004122E3`). A sintaxe exata de `driver` é levantada na fase 1. |
+| Linha de comando | Formato `-opção valor` (parser em `0x004122E3`): `-driver <nome da DLL sem .dll>`, `-language <nome>`, `-windowed`, `-fullscreen`, `-disablemusic`, `-cdrun` e `-stdkeyboard`. Sem `-driver`, o jogo abre a janela "Escolha a placa de vídeo" e usa `gtSoftware` como padrão. |
+| Escolha do renderizador | A janela "Escolha a placa de vídeo" oferece só `gt3DFX`, `gtDirect3D`, `gtDirect3D2`, `gtOpenGL` (ausente na pasta) e `gtSoftware`. **O `gtDirect3D8` só é usado com `-driver gtDirect3D8`.** Testado em 2026-11-27, em janela: menu e Corrida Express renderizam corretamente. |
+| Janela | Classe `PickupExpressClass`, título `PickUp Express`. Com `-windowed`, a área do jogo é 640x480. |
 | Memória | O exe **não** tem a flag Large Address Aware (Characteristics `0x010F`). |
 | Progresso | `%LOCALAPPDATA%\PickupExpress.cfg`, com XOR. A cópia HD e a original **compartilham** esse arquivo (progresso e configurações). |
 | Entrada, som e rede | DirectInput (`DINPUT.dll`), DirectSound, música do CD via MCI (`WINMM.dll`), UDP via `WSOCK32.dll`. Nada disso é mexido. |
@@ -155,7 +157,7 @@ No setup:  pasta original ─▶ tools/setup.py ─▶ "Pickup Express HD" (exe 
     2. Copia o jogo para `<out>` (padrão: `Pickup Express HD` ao lado da original).
     3. Aplica os patches no exe.
     4. Gera as imagens de resolução.
-    5. Instala o `d3d8.dll`, o `pxhd.ini` e o `Jogar.bat`.
+    5. Instala o `d3d8.dll`, o `pxhd.ini`, o `Jogar.bat` e o `Jogar em janela.bat`.
     6. Faz o upscale das texturas, se pedido.
     7. Grava o `setup-report.txt`.
   - Cada passo pode ser repetido sem estragar nada.
@@ -166,9 +168,9 @@ No setup:  pasta original ─▶ tools/setup.py ─▶ "Pickup Express HD" (exe 
 - O repo entrega o preset `reshade/PickupHD.ini`: bloom, cor/vibrância, nitidez (CAS) e SSAO, se o buffer de profundidade for acessível. Ele tem uma tecla para ligar e desligar tudo.
 - Só entram shaders com licença permissiva.
 
-### `Jogar.bat`
+### `Jogar.bat` e `Jogar em janela.bat`
 
-Roda o `Pickup.exe` com os parâmetros que pulam a janela "Escolha a placa de vídeo" e escolhem o `gtDirect3D8`. Se o parâmetro `driver` não servir para isso (fase 1), entra um patch no exe que pula a janela e escolhe o D3D8.
+Rodam `Pickup.exe -driver gtDirect3D8` (o segundo acrescenta `-windowed`). O `-driver` pula a janela "Escolha a placa de vídeo" e escolhe o único renderizador que passa pelo nosso `d3d8.dll`.
 
 ## Estrutura do repo
 
@@ -213,8 +215,8 @@ pickup-express-hd/
 
 Cada fase tem o seu plano de implementação e termina com algo jogável.
 
-1. **Fundação.** Instalar o toolchain. Compilar o fork do d3d8to9 como `d3d8.dll`, com `config` e `capture`. Escrever o `setup.py` mínimo (conferir, copiar, instalar a DLL e o `Jogar.bat`). Levantar a sintaxe do `driver`.
-   *Pronto quando:* o jogo roda pelo nosso DLL em 800x600 com imagem igual à do original (screenshots comparados), o F12 salva PNG e o `pxhd.log` mostra a criação do device.
+1. **Fundação.** Instalar o toolchain. Compilar o fork do d3d8to9 como `d3d8.dll`, com `config` e `capture`. Escrever o `setup.py` mínimo (conferir, copiar, instalar a DLL, o `pxhd.ini` e os atalhos).
+   *Pronto quando:* o jogo roda pelo nosso DLL, na resolução já configurada no jogo, com imagem igual à do Direct3D 8 do Windows (screenshots comparados no menu e numa corrida), o F12 salva PNG e o `pxhd.log` mostra a criação do device.
 2. **HD.** Patch da resolução e do LAA, imagens do menu, MSAA, anisotrópico, janela/borderless, vsync e limite de FPS.
    *Pronto quando:* o jogo roda na resolução nativa com MSAA e anisotrópico, aguenta 15 minutos de partida sem crash, a velocidade do jogo com e sem limite de FPS está medida e a LAN contra uma cópia sem mod funciona.
 3. **Widescreen.** Spike curto: instrumentar `SetFov`, `SetWindow`, `SetCentre` e `GtDevice::Blit*` para entender como o motor monta a câmera e o HUD. Depois implementar o Hor+ e o HUD e os menus em 4:3.
@@ -231,7 +233,6 @@ Cada fase tem o seu plano de implementação e termina com algo jogável.
 | O motor recusa `.gti` ARGB8888 ou maior | Trocar os arquivos no disco | A DLL troca a textura pelo hash do conteúdo na hora do `UnlockRect` |
 | O aspecto não é controlado pelo `SetFov` | Hook no IAT do `SetFov` | Patch no cálculo de projeção dentro do `Cc.dll` (na cópia) |
 | O HUD não passa pelos `Blit*` da forma esperada | Hooks em `GtDevice::Blit*`/`Fill` | Separar o HUD na DLL pelos vértices (sem teste de profundidade, desenhado depois do 3D) |
-| `driver` não pula a janela de vídeo | Parâmetro no `Jogar.bat` | Patch no exe que pula a janela e escolhe o D3D8 |
 | A lógica do jogo depende do FPS | `fps_limit=60` por padrão | Mantém o limite fixo e documenta |
 | Memória com texturas 4x | 2x por padrão e LAA | 4x só para as texturas de interface |
 | ReShade não acha o buffer de profundidade | Configuração do ReShade para D3D9 | Preset sem SSAO |
