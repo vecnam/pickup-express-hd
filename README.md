@@ -45,6 +45,10 @@ Depois, abra `Jogar.bat` (tela cheia) ou `Jogar em janela.bat` na pasta `Pickup 
 
 Para desinstalar, apague a pasta `Pickup Express HD`.
 
+## Multiplayer pela internet (Radmin)
+
+Pela internet ou por VPN (Radmin), quem entra na partida pode ficar preso no carregamento depois do "Iniciar". É um bug do jogo, e a correção é o `wsock32.dll` de [`tools/netlog`](tools/netlog/README.md): copie-o para a pasta do jogo de quem entra na partida. Ele funciona também no jogo sem o mod.
+
 ## Problema conhecido do jogo
 
 Na pausa (ESC), **"Abortar o game" → "Sim" fecha o jogo** com erro de acesso à memória (0xC0000005). O crash é do próprio jogo: acontece também no `Pickup.exe` original, sem o mod, e o mod não o corrige.

@@ -1,8 +1,11 @@
-// wsock32.dll de debug: repassa tudo para o wsock32 do Windows e grava em pxnet.log
-// cada chamada de rede do jogo (socket, bind, sendto, recvfrom...), com endereço, porta e
-// o começo do pacote. Não muda nenhum dado: só observa.
+// pxnet: wsock32.dll para a pasta do PickUp Express. Repassa tudo para o wsock32 do Windows e:
+//  - corrige a entrada no multiplayer pela internet/VPN (Radmin): ver x_gethostbyaddr;
+//  - com pxnet-log.txt na pasta, grava em pxnet.log cada chamada de rede do jogo (endereço, porta e
+//    o começo do pacote);
+//  - com pxnet-so-radmin.txt na pasta, só fala com endereços 26.x.x.x (teste).
 //
-// Uso: copiar wsock32.dll para a pasta do Pickup.exe, jogar, mandar o pxnet.log. Para tirar, apagar o arquivo.
+// Uso: copiar wsock32.dll para a pasta do Pickup.exe. Para tirar, apagar o arquivo.
+#define PXNET_VERSION "1.0"
 #define WIN32_LEAN_AND_MEAN
 #define _WINSOCK_DEPRECATED_NO_WARNINGS
 #include <winsock2.h>
@@ -140,24 +143,36 @@ void log_adapters() {
     if (info) HeapFree(GetProcessHeap(), 0, info);
 }
 
-// No DllMain: só abre o log (CreateFile é seguro ali). Carregar DLLs fica para init().
+// caminho de um arquivo na pasta do Pickup.exe
+void game_file(const char* name, char* out) {
+    GetModuleFileNameA(nullptr, out, MAX_PATH);
+    if (char* slash = strrchr(out, '\\')) strcpy_s(slash + 1, MAX_PATH - (slash + 1 - out), name);
+}
+
+bool game_file_exists(const char* name) {
+    char path[MAX_PATH];
+    game_file(name, path);
+    return GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES;
+}
+
+// No DllMain: só lê as opções e abre o log (CreateFile é seguro ali). Carregar DLLs fica para init().
+// Opções, por arquivos na pasta do jogo:
+//   pxnet-log.txt        grava o pxnet.log (debug)
+//   pxnet-so-radmin.txt  só fala com endereços 26.x.x.x (simula um jogador em outra cidade)
 void open_log() {
     InitializeCriticalSection(&g_cs);
     QueryPerformanceFrequency(&g_freq);
     QueryPerformanceCounter(&g_t0);
+    g_only_radmin = game_file_exists("pxnet-so-radmin.txt");
+    if (!game_file_exists("pxnet-log.txt")) return;
     char logpath[MAX_PATH];
-    GetModuleFileNameA(nullptr, logpath, MAX_PATH);
-    if (char* slash = strrchr(logpath, '\\'))strcpy_s(slash + 1, MAX_PATH - (slash + 1 - logpath), "pxnet.log");
+    game_file("pxnet.log", logpath);
     g_log = _fsopen(logpath, "w", _SH_DENYWR);
     SYSTEMTIME st;
     GetLocalTime(&st);
-    logf("pxnet: log de rede do PickUp Express, %04d-%02d-%02d %02d:%02d:%02d", st.wYear, st.wMonth, st.wDay,
-         st.wHour, st.wMinute, st.wSecond);
+    logf("pxnet %s: log de rede do PickUp Express, %04d-%02d-%02d %02d:%02d:%02d", PXNET_VERSION, st.wYear,
+         st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
     logf("DLL carregada; o resto aparece quando o jogo usar a rede (menu multiplayer)");
-    if (char* slash = strrchr(logpath, '\\')) {
-        strcpy_s(slash + 1, MAX_PATH - (slash + 1 - logpath), "pxnet-so-radmin.txt");
-        g_only_radmin = GetFileAttributesA(logpath) != INVALID_FILE_ATTRIBUTES;
-    }
     logf("modo só Radmin: %s", g_only_radmin ? "LIGADO (só endereços 26.x.x.x)" : "desligado");
 }
 
@@ -168,7 +183,7 @@ void init() {
     g_real = LoadLibraryA(path);
     logf("wsock32 real: %s (%s)", path, g_real ? "carregado" : "FALHOU");
     g_ready = true;
-    log_adapters();
+    if (g_log) log_adapters();
 }
 
 }  // namespace
@@ -230,6 +245,7 @@ int WSAAPI x_sendto(SOCKET s, const char* buf, int len, int flags, const sockadd
         return len;
     }
     int r = real<decltype(&x_sendto)>("sendto")(s, buf, len, flags, to, tolen);
+    if (!g_log) return r;
     int err = r < 0 ? WSAGetLastError() : 0;
     char a[64], d[256];
     addr_str(to, tolen, a, sizeof a);
@@ -256,7 +272,7 @@ int WSAAPI x_recvfrom(SOCKET s, char* buf, int len, int flags, sockaddr* from, i
         if (srclen) *srclen = orig_len;
     }
     int err = r < 0 ? WSAGetLastError() : 0;
-    if (r >= 0) {
+    if (r >= 0 && g_log) {
         char a[64], d[256];
         addr_str(src, srclen ? *srclen : 0, a, sizeof a);
         dump(buf, r, d, sizeof d);
