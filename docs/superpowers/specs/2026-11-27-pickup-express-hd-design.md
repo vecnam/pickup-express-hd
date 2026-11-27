@@ -1,7 +1,7 @@
 # PickUp Express HD: mod visual
 
 - **Data:** 2026-11-27
-- **Status:** design aprovado no brainstorming; próximo passo é o plano de implementação da fase 1
+- **Status:** fase 1 concluída; fase 2 implementada, faltando o teste de 15 minutos sem interferência e a LAN em 2 PCs; próximo passo é o plano da fase 3
 - **Uso:** o repositório pode ir para o GitHub porque **não contém nenhum arquivo do jogo**. Tudo que vem do jogo é lido da cópia do usuário e processado na máquina dele.
 
 ## Objetivo
@@ -115,7 +115,7 @@ No setup:  pasta original ─▶ tools/setup.py ─▶ "Pickup Express HD" (exe 
 | `msaa` | `4` | `0`, `2`, `4`, `8` |
 | `anisotropy` | `16` | `0`, `2`, `4`, `8`, `16` |
 | `vsync` | `1` | `0`, `1` |
-| `fps_limit` | `60` | `0` (sem limite) ou um número. Volta para `0` se a fase 2 mostrar que FPS alto não acelera o jogo. |
+| `fps_limit` | `0` | `0` (sem limite) ou de 30 a 1000. A fase 2 mediu que FPS alto não acelera o jogo: o relógio da corrida segue o tempo real e a aceleração é igual sem limite e a 60 FPS. |
 | `widescreen` | `hor_plus` | `hor_plus`, `off` |
 | `hud` | `center43` | `center43`, `stretch` |
 | `screenshot_key` | `F12` | Nome de tecla virtual |
@@ -219,12 +219,13 @@ Cada fase tem o seu plano de implementação e termina com algo jogável.
    *Pronto quando:* o jogo roda pelo nosso DLL, na resolução já configurada no jogo, com imagem igual à do Direct3D 8 do Windows (screenshots comparados no menu e numa corrida), o F12 salva PNG e o `pxhd.log` mostra a criação do device.
 2. **HD.** Patch da resolução e do LAA, MSAA, anisotrópico, janela/borderless, vsync e limite de FPS. As imagens do menu de resolução foram para a fase 4 e o HUD em escala para a fase 3 (ver o plano 2).
    *Pronto quando:* o jogo roda na resolução nativa com MSAA e anisotrópico, aguenta 15 minutos de partida sem crash, a velocidade do jogo com e sem limite de FPS está medida e a LAN contra uma cópia sem mod funciona.
+   *Resultado (2026-11-27):* corrida em 2560x1440, borderless, `msaa=4` e `anisotropy=16`, ocupando a tela inteira. Em windowed/borderless o `gtDirect3D8.dll` cria o Z-buffer no tamanho do monitor, então a DLL aplica o MSAA do backbuffer a qualquer Z-buffer do mesmo tamanho ou maior (sem isso o D3D9 descartava o 3D). O `LockRect` no backbuffer com MSAA é emulado. FPS alto não acelera o jogo, por isso `fps_limit` passou a `0`. O primeiro teste de 15 minutos parou com 0xC0000005 ao usar Pausa → "Abortar o game" → "Sim". Esse crash é do jogo original: acontece com o `Pickup.exe` original (sem o patch de resoluções e sem LAA) e sem o `d3d8.dll` do mod, e também com o mod em `safe_mode=1`, com `msaa=0` e em 1920x1080. O mod não corrige esse crash. **Pendente:** refazer os 15 minutos sem usar o "Abortar o game" e a LAN contra uma cópia sem o mod (precisa de 2 PCs).
 3. **Widescreen e HUD.** Spike curto: instrumentar `SetFov`, `SetWindow`, `SetCentre` e `GtDevice::Blit*` para entender como o motor monta a câmera e o HUD. Depois implementar o Hor+, o HUD **em escala proporcional à resolução** e os menus em 4:3.
    *Pronto quando:* em 16:9 a altura visível é igual à do 4:3 com mais largura, o velocímetro e o minimapa continuam redondos e as telas de menu não esticam.
 4. **Texturas.** Levantar o id do ARGB8888 e o CRC do `.gti`. Escrever `gti.py` e `upscale.py` e integrar ao setup, incluindo as imagens do menu de resolução (vindas da fase 2).
    *Pronto quando:* as 830 texturas são convertidas, o log mostra que o jogo as carregou em ARGB8888 e o processo fica abaixo de ~1,5 GB de memória numa partida.
 5. **Efeitos e release.** Preset do ReShade, `docs/como-jogar.md`, README e primeira release no GitHub.
-   *Pronto quando:* o preset liga e desliga por tecla, o jogo se mantém no limite de FPS configurado (60 por padrão) na resolução nativa com o preset ligado e o README explica a instalação do zero.
+   *Pronto quando:* o preset liga e desliga por tecla, o jogo se mantém a 60 FPS ou mais (vsync ligado, sem limite por padrão) na resolução nativa com o preset ligado e o README explica a instalação do zero.
 
 ## Riscos e planos B
 
@@ -233,7 +234,7 @@ Cada fase tem o seu plano de implementação e termina com algo jogável.
 | O motor recusa `.gti` ARGB8888 ou maior | Trocar os arquivos no disco | A DLL troca a textura pelo hash do conteúdo na hora do `UnlockRect` |
 | O aspecto não é controlado pelo `SetFov` | Hook no IAT do `SetFov` | Patch no cálculo de projeção dentro do `Cc.dll` (na cópia) |
 | O HUD não passa pelos `Blit*` da forma esperada | Hooks em `GtDevice::Blit*`/`Fill` | Separar o HUD na DLL pelos vértices (sem teste de profundidade, desenhado depois do 3D) |
-| A lógica do jogo depende do FPS | `fps_limit=60` por padrão | Mantém o limite fixo e documenta |
+| A lógica do jogo depende do FPS | Medido na fase 2: não depende, `fps_limit=0` por padrão | Se aparecer efeito em FPS muito alto, `fps_limit=60` no `pxhd.ini` |
 | Memória com texturas 4x | 2x por padrão e LAA | 4x só para as texturas de interface |
 | ReShade não acha o buffer de profundidade | Configuração do ReShade para D3D9 | Preset sem SSAO |
 
