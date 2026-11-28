@@ -16,6 +16,7 @@
 #include <share.h>
 #include <cstdarg>
 #include <cstring>
+#include <cstdint>
 
 namespace {
 
@@ -186,6 +187,246 @@ void init() {
     if (g_log) log_adapters();
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Correção do crash ao sair de uma corrida (fim natural ou "Abortar o game").
+// Causa: o renderizador gtDirect3D8.dll tem o C runtime embutido, com heap próprio (HeapCreate), e os textos das
+// texturas (nome e nome do arquivo) passam pelos dois lados: um aloca num heap e o outro libera no seu. Ao destruir
+// as texturas da corrida, ~GtTexture (Cc.dll) libera no heap do msvcrt o que nasceu no heap do renderizador. O
+// Windows XP aceitava (todos os heaps tinham o mesmo formato); o atual codifica os cabeçalhos com uma chave por heap
+// e cai com 0xC0000005 dentro do ntdll. Correção: o heap criado por um gt*.dll vira um apelido do heap do msvcrt
+// (ver "heap dos renderizadores" abaixo), então tudo vive num heap só.
+// Proteção extra: o free() do Pickup.exe, do Cc.dll e dos gt*.dll passa por uma quarentena. O bloco só volta ao heap
+// depois de outros QUARANTINE_COUNT free() (ou QUARANTINE_BYTES), e um free() repetido de um bloco em quarentena é
+// ignorado (o construtor de cópia de GtTexture copia os ponteiros dos textos sem duplicá-los).
+using free_fn = void(__cdecl*)(void*);
+using realloc_fn = void*(__cdecl*)(void*, size_t);
+free_fn g_free = nullptr;
+realloc_fn g_realloc = nullptr;
+HANDLE g_crt_heap = nullptr;
+intptr_t(__cdecl* g_get_heap)() = nullptr;
+
+constexpr size_t QUARANTINE_COUNT = 4096;            // potência de 2
+constexpr size_t QUARANTINE_BYTES = 16u << 20;       // 16 MB
+constexpr size_t SET_SIZE = QUARANTINE_COUNT * 4;     // tabela hash, potência de 2
+void* g_ring[QUARANTINE_COUNT];
+size_t g_ring_size[QUARANTINE_COUNT];
+size_t g_ring_head = 0, g_ring_count = 0, g_ring_bytes = 0;
+void* g_set[SET_SIZE];  // endereços em quarentena (nullptr = vazio, TOMB = removido)
+void* const TOMB = reinterpret_cast<void*>(1);
+CRITICAL_SECTION g_qcs;
+LONG g_double_frees = 0;
+
+size_t slot_of(void* p) { return (reinterpret_cast<uintptr_t>(p) >> 3) * 2654435761u & (SET_SIZE - 1); }
+
+bool set_contains(void* p) {
+    for (size_t i = slot_of(p), n = 0; n < SET_SIZE; i = (i + 1) & (SET_SIZE - 1), ++n) {
+        if (g_set[i] == p) return true;
+        if (!g_set[i]) return false;
+    }
+    return false;
+}
+
+void set_insert(void* p) {
+    size_t tomb = SIZE_MAX;
+    for (size_t i = slot_of(p), n = 0; n < SET_SIZE; i = (i + 1) & (SET_SIZE - 1), ++n) {
+        if (g_set[i] == TOMB && tomb == SIZE_MAX) tomb = i;
+        if (!g_set[i]) {
+            g_set[tomb != SIZE_MAX ? tomb : i] = p;
+            return;
+        }
+    }
+    if (tomb != SIZE_MAX) g_set[tomb] = p;
+}
+
+void set_remove(void* p) {
+    for (size_t i = slot_of(p), n = 0; n < SET_SIZE; i = (i + 1) & (SET_SIZE - 1), ++n) {
+        if (g_set[i] == p) {
+            g_set[i] = TOMB;
+            return;
+        }
+        if (!g_set[i]) return;
+    }
+}
+
+void release_oldest() {
+    size_t tail = (g_ring_head - g_ring_count) & (QUARANTINE_COUNT - 1);
+    void* old = g_ring[tail];
+    g_ring_bytes -= g_ring_size[tail];
+    --g_ring_count;
+    set_remove(old);
+    g_free(old);
+}
+
+void __cdecl quarantine_free(void* p) {
+    if (!p) return;
+    EnterCriticalSection(&g_qcs);
+    if (set_contains(p)) {
+        LeaveCriticalSection(&g_qcs);
+        LONG n = InterlockedIncrement(&g_double_frees);
+        logf("free(%p) repetido ignorado (crash evitado, total %ld)", p, n);
+        return;
+    }
+    if (!g_crt_heap && g_get_heap) g_crt_heap = reinterpret_cast<HANDLE>(g_get_heap());
+    size_t size = g_crt_heap ? HeapSize(g_crt_heap, 0, p) : 0;
+    if (size == (size_t)-1) size = 0;
+    while (g_ring_count && (g_ring_count == QUARANTINE_COUNT || g_ring_bytes + size > QUARANTINE_BYTES))
+        release_oldest();
+    g_ring[g_ring_head] = p;
+    g_ring_size[g_ring_head] = size;
+    g_ring_head = (g_ring_head + 1) & (QUARANTINE_COUNT - 1);
+    ++g_ring_count;
+    g_ring_bytes += size;
+    set_insert(p);
+    LeaveCriticalSection(&g_qcs);
+}
+
+// realloc de um bloco em quarentena (uso depois de liberar) seria um erro do jogo; repassa o resto
+void* __cdecl quarantine_realloc(void* p, size_t n) {
+    if (p) {
+        EnterCriticalSection(&g_qcs);
+        bool dead = set_contains(p);
+        LeaveCriticalSection(&g_qcs);
+        if (dead) {
+            logf("realloc(%p) de bloco já liberado: tratado como malloc", p);
+            p = nullptr;
+        }
+    }
+    return g_realloc(p, n);
+}
+
+struct Hook { const char* name; void* fn; };
+
+// troca, na tabela de importação de um módulo, as funções do msvcrt listadas em hooks
+int patch_imports(HMODULE mod, const Hook* hooks, size_t count, const char* dll = "msvcrt.dll") {
+    if (!mod) return 0;
+    auto* base = reinterpret_cast<unsigned char*>(mod);
+    auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+    auto* nt = reinterpret_cast<IMAGE_NT_HEADERS32*>(base + dos->e_lfanew);
+    const IMAGE_DATA_DIRECTORY& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    if (!dir.VirtualAddress) return 0;
+    int patched = 0;
+    for (auto* imp = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + dir.VirtualAddress); imp->Name; ++imp) {
+        if (_stricmp(reinterpret_cast<char*>(base + imp->Name), dll) != 0) continue;
+        auto* names = reinterpret_cast<IMAGE_THUNK_DATA32*>(base + (imp->OriginalFirstThunk ? imp->OriginalFirstThunk
+                                                                                             : imp->FirstThunk));
+        auto* slots = reinterpret_cast<IMAGE_THUNK_DATA32*>(base + imp->FirstThunk);
+        for (; names->u1.AddressOfData; ++names, ++slots) {
+            if (names->u1.Ordinal & IMAGE_ORDINAL_FLAG32) continue;
+            const char* name = reinterpret_cast<char*>(
+                reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(base + names->u1.AddressOfData)->Name);
+            for (size_t i = 0; i < count; ++i) {
+                if (strcmp(name, hooks[i].name) != 0) continue;
+                DWORD old;
+                if (VirtualProtect(&slots->u1.Function, 4, PAGE_READWRITE, &old)) {
+                    slots->u1.Function = reinterpret_cast<DWORD>(hooks[i].fn);
+                    VirtualProtect(&slots->u1.Function, 4, old, &old);
+                    ++patched;
+                }
+            }
+        }
+    }
+    return patched;
+}
+
+// --- heap dos renderizadores gt*.dll ----------------------------------------------------------------------------
+// O gtDirect3D8.dll (e os outros gt*.dll) têm o C runtime embutido, com heap próprio criado por HeapCreate. Textos
+// das texturas passam pelos dois lados (motor e renderizador), então cada um libera no seu heap o que o outro
+// alocou. Aqui o heap criado por um gt*.dll vira um apelido do heap do msvcrt: HeapAlloc/HeapReAlloc/HeapFree
+// nele vão para o heap do msvcrt, e HeapFree passa pela mesma quarentena do free() do motor.
+using HeapCreate_fn = HANDLE(WINAPI*)(DWORD, SIZE_T, SIZE_T);
+using HeapAlloc_fn = LPVOID(WINAPI*)(HANDLE, DWORD, SIZE_T);
+using HeapReAlloc_fn = LPVOID(WINAPI*)(HANDLE, DWORD, LPVOID, SIZE_T);
+using HeapFree_fn = BOOL(WINAPI*)(HANDLE, DWORD, LPVOID);
+HANDLE g_alias_heaps[8];
+LONG g_alias_count = 0;
+
+HANDLE crt_heap_now() {
+    if (!g_crt_heap && g_get_heap) g_crt_heap = reinterpret_cast<HANDLE>(g_get_heap());
+    return g_crt_heap;
+}
+
+bool is_alias(HANDLE h) {
+    for (LONG i = 0; i < g_alias_count && i < 8; ++i)
+        if (g_alias_heaps[i] == h) return true;
+    return false;
+}
+
+HANDLE WINAPI plugin_HeapCreate(DWORD opts, SIZE_T initial, SIZE_T maximum) {
+    HANDLE h = HeapCreate(opts, initial, maximum);
+    if (h && crt_heap_now()) {
+        LONG i = InterlockedIncrement(&g_alias_count) - 1;
+        if (i < 8) g_alias_heaps[i] = h;
+        logf("heap %p de um gt*.dll vira apelido do heap do msvcrt %p", h, g_crt_heap);
+    }
+    return h;
+}
+
+LPVOID WINAPI plugin_HeapAlloc(HANDLE h, DWORD flags, SIZE_T n) {
+    return HeapAlloc(is_alias(h) ? g_crt_heap : h, flags, n);
+}
+
+LPVOID WINAPI plugin_HeapReAlloc(HANDLE h, DWORD flags, LPVOID p, SIZE_T n) {
+    return HeapReAlloc(is_alias(h) ? g_crt_heap : h, flags, p, n);
+}
+
+BOOL WINAPI plugin_HeapFree(HANDLE h, DWORD flags, LPVOID p) {
+    if (is_alias(h) || h == g_crt_heap) {
+        quarantine_free(p);
+        return TRUE;
+    }
+    return HeapFree(h, flags, p);
+}
+
+int patch_kernel32(HMODULE mod) {
+    const Hook hooks[] = {{"HeapCreate", reinterpret_cast<void*>(&plugin_HeapCreate)},
+                          {"HeapAlloc", reinterpret_cast<void*>(&plugin_HeapAlloc)},
+                          {"HeapReAlloc", reinterpret_cast<void*>(&plugin_HeapReAlloc)},
+                          {"HeapFree", reinterpret_cast<void*>(&plugin_HeapFree)}};
+    return patch_imports(mod, hooks, 4, "kernel32.dll");
+}
+
+struct UNICODE_STR { USHORT Length, MaximumLength; PWSTR Buffer; };
+struct LDR_NOTIFY_DATA { ULONG Flags; const UNICODE_STR* FullDllName; const UNICODE_STR* BaseDllName; PVOID DllBase;
+                         ULONG SizeOfImage; };
+using LdrRegister_fn = LONG(NTAPI*)(ULONG, void(CALLBACK*)(ULONG, const LDR_NOTIFY_DATA*, PVOID), PVOID, PVOID*);
+PVOID g_ldr_cookie = nullptr;
+
+// Chamado pelo loader quando uma DLL é mapeada, antes do DllMain dela.
+void CALLBACK on_dll(ULONG reason, const LDR_NOTIFY_DATA* data, PVOID) {
+    if (reason != 1 || !data || !data->BaseDllName || !data->BaseDllName->Buffer) return;  // 1 = carregada
+    const UNICODE_STR* n = data->BaseDllName;
+    if (n->Length < 4 || _wcsnicmp(n->Buffer, L"gt", 2) != 0) return;
+    int k = patch_kernel32(static_cast<HMODULE>(data->DllBase));
+    logf("%.*ls carregado: %d funções de heap redirecionadas", n->Length / 2, n->Buffer, k);
+}
+
+// No DllMain: o Pickup.exe importa Cc.dll e WSOCK32.dll diretamente, então os dois já estão mapeados aqui.
+void install_heap_fix() {
+    InitializeCriticalSection(&g_qcs);
+    if (game_file_exists("pxnet-sem-correcao-heap.txt")) {
+        logf("correção do heap desligada (pxnet-sem-correcao-heap.txt)");
+        return;
+    }
+    HMODULE crt = GetModuleHandleA("msvcrt.dll");
+    g_free = reinterpret_cast<free_fn>(GetProcAddress(crt, "free"));
+    g_realloc = reinterpret_cast<realloc_fn>(GetProcAddress(crt, "realloc"));
+    using heap_fn = intptr_t(__cdecl*)();
+    auto get_heap = reinterpret_cast<heap_fn>(GetProcAddress(crt, "_get_heap_handle"));
+    if (!g_free || !g_realloc || !get_heap) {
+        logf("correção do heap não instalada: msvcrt.dll não está carregado");
+        return;
+    }
+    g_get_heap = get_heap;  // o heap do msvcrt é lido no primeiro free (o msvcrt pode iniciar depois desta DLL)
+    const Hook hooks[] = {{"free", reinterpret_cast<void*>(&quarantine_free)},
+                          {"realloc", reinterpret_cast<void*>(&quarantine_realloc)}};
+    int exe = patch_imports(GetModuleHandleA(nullptr), hooks, 2);
+    int cc = patch_imports(GetModuleHandleA("Cc.dll"), hooks, 2);
+    logf("correção do heap (quarentena de free): %d funções no Pickup.exe, %d no Cc.dll", exe, cc);
+    if (auto reg = reinterpret_cast<LdrRegister_fn>(GetProcAddress(GetModuleHandleA("ntdll.dll"),
+                                                                    "LdrRegisterDllNotification")))
+        logf("aviso de carregamento de DLL: %s", reg(0, on_dll, nullptr, &g_ldr_cookie) == 0 ? "ok" : "falhou");
+}
+
 }  // namespace
 
 extern "C" {
@@ -336,7 +577,10 @@ char* WSAAPI x_inet_ntoa(in_addr in) {
 }
 
 BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
-    if (reason == DLL_PROCESS_ATTACH) open_log();
+    if (reason == DLL_PROCESS_ATTACH) {
+        open_log();
+        install_heap_fix();
+    }
     if (reason == DLL_PROCESS_DETACH && g_log) {
         logf("fim (recvfrom chamado %ld vezes)", g_recv_count);
         fclose(g_log);

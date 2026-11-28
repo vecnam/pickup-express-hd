@@ -147,3 +147,21 @@ def test_real_game_setup_patches_exe_and_laa(tmp_path):
     pe = struct.unpack_from("<I", patched, 0x3C)[0]
     assert struct.unpack_from("<H", patched, pe + 22)[0] & LAA_FLAG
     assert hd.verify_game(game) == []
+
+
+def test_install_fix_dll_reports_missing_file(tmp_path):
+    line = hd.install_fix_dll(tmp_path / "nao_existe.dll", tmp_path)
+    assert "NÃO instalado" in line
+    assert not (tmp_path / "wsock32.dll").exists()
+
+
+def test_install_fix_dll_rejects_wrong_dll(tmp_path):
+    with pytest.raises(hd.SetupError):
+        hd.install_fix_dll(SYS_D3D8, tmp_path)  # 32 bits, mas não é o wsock32 do tools/netlog
+
+
+@pytest.mark.skipif(not hd.DEFAULT_FIX_DLL.is_file(), reason="tools/netlog não compilado")
+def test_install_fix_dll_copies_built_dll(tmp_path):
+    line = hd.install_fix_dll(hd.DEFAULT_FIX_DLL, tmp_path)
+    assert (tmp_path / "wsock32.dll").read_bytes() == hd.DEFAULT_FIX_DLL.read_bytes()
+    assert "SHA-256" in line

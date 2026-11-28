@@ -23,6 +23,8 @@ from tools.pe import MACHINE_I386, pe_exports, pe_machine, sha256_file  # noqa: 
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_DLL = REPO / "build" / "Release" / "d3d8.dll"
+# correções do jogo (crash ao sair da corrida, multiplayer pelo Radmin): tools/netlog
+DEFAULT_FIX_DLL = REPO / "build-netlog" / "Release" / "wsock32.dll"
 DEFAULT_OUT_NAME = "Pickup Express HD"
 SPACE_MARGIN = 50 * 2**20
 
@@ -125,6 +127,24 @@ def install_dll(dll: Path, out_dir: Path) -> str:
     return sha256_file(target)
 
 
+def install_fix_dll(fix_dll: Path | None, out_dir: Path) -> str:
+    """Instala o wsock32.dll de tools/netlog (correções do jogo). Devolve a linha do relatório."""
+    if fix_dll is None:
+        return "wsock32.dll (correções): não pedido"
+    fix_dll = Path(fix_dll)
+    if not fix_dll.is_file():
+        return f"wsock32.dll (correções): NÃO instalado, {fix_dll} não existe (compile tools/netlog)"
+    try:
+        machine, exports = pe_machine(fix_dll), pe_exports(fix_dll)
+    except ValueError as e:
+        raise SetupError(f"{fix_dll}: {e}") from e
+    if machine != MACHINE_I386 or "sendto" not in exports:
+        raise SetupError(f"{fix_dll} não é o wsock32.dll de 32 bits do tools/netlog")
+    target = Path(out_dir) / "wsock32.dll"
+    shutil.copyfile(fix_dll, target)
+    return f"wsock32.dll (correções): {fix_dll.resolve()} (SHA-256 {sha256_file(target)})"
+
+
 def write_ini(out_dir: Path, preserved: bytes | None) -> None:
     path = Path(out_dir) / "pxhd.ini"
     if preserved is not None:
@@ -175,7 +195,8 @@ def patch_copy_exe(out_dir: Path, entries: list[tuple[int, int]]) -> str:
 
 def run_setup(game_dir: Path, out_dir: Path, dll: Path, force: bool,
               expected: dict[str, str] = KNOWN_FILES,
-              resolution: tuple[int, int] | None = None) -> list[str]:
+              resolution: tuple[int, int] | None = None,
+              fix_dll: Path | None = DEFAULT_FIX_DLL) -> list[str]:
     """Cria a cópia e devolve as linhas do relatório. Levanta SetupError se algo impedir."""
     game_dir, out_dir = Path(game_dir), Path(out_dir)
     if not game_dir.is_dir():
@@ -200,6 +221,7 @@ def run_setup(game_dir: Path, out_dir: Path, dll: Path, force: bool,
     copy_game(game_dir, out_dir)
     exe_hash = patch_copy_exe(out_dir, entries)
     dll_hash = install_dll(dll, out_dir)
+    fix_line = install_fix_dll(fix_dll, out_dir)
     write_ini(out_dir, preserved_ini)
     launchers = write_launchers(out_dir)
     res_list = ", ".join(f"{w}x{h}" for w, h in entries)
@@ -211,6 +233,7 @@ def run_setup(game_dir: Path, out_dir: Path, dll: Path, force: bool,
         f"resoluções: {res_list}",
         f"Pickup.exe patcheado (LAA): SHA-256 {exe_hash}",
         f"d3d8.dll: {Path(dll).resolve()} (SHA-256 {dll_hash})",
+        fix_line,
         "pxhd.ini: " + ("mantido da instalação anterior" if preserved_ini is not None else "padrão"),
         "atalhos: " + ", ".join(launchers),
     ]
@@ -223,13 +246,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--game", required=True, type=Path, help="pasta do jogo original")
     parser.add_argument("--out", type=Path, help='pasta da cópia (padrão: "Pickup Express HD" ao lado da original)')
     parser.add_argument("--dll", type=Path, default=DEFAULT_DLL, help="d3d8.dll compilado (padrão: build/Release/d3d8.dll)")
+    parser.add_argument("--fix-dll", type=Path, default=DEFAULT_FIX_DLL,
+                        help="wsock32.dll de correções (padrão: build-netlog/Release/wsock32.dll)")
     parser.add_argument("--resolution", help="resolução nativa LxA (padrão: monitor principal)")
     parser.add_argument("--force", action="store_true", help="recria a cópia se ela já existir (mantém o pxhd.ini)")
     args = parser.parse_args(argv)
     out_dir = args.out or args.game.resolve().parent / DEFAULT_OUT_NAME
     try:
         res = parse_resolution(args.resolution) if args.resolution is not None else None
-        report = run_setup(args.game, out_dir, args.dll, args.force, resolution=res)
+        report = run_setup(args.game, out_dir, args.dll, args.force, resolution=res, fix_dll=args.fix_dll)
     except SetupError as e:
         print(f"ERRO: {e}", file=sys.stderr)
         return 2
