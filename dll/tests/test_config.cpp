@@ -116,3 +116,17 @@ TEST(config_reads_utf16_ini_file) {
 TEST(config_missing_file_gives_empty) {
     CHECK(read_ini_section(L"C:\\nao\\existe\\pxhd.ini", L"pxhd").empty());
 }
+
+TEST(config_widescreen_and_hud) {
+    const auto d = parse_config({});
+    CHECK(d.config.widescreen);
+    CHECK(d.config.hud_scale);
+    const auto off = parse_config({{"widescreen", "OFF"}, {"hud", "off"}});
+    CHECK(!off.config.widescreen);
+    CHECK(!off.config.hud_scale);
+    CHECK(off.warnings.empty());
+    const auto bad = parse_config({{"widescreen", "vert"}, {"hud", "center43"}});
+    CHECK(bad.config.widescreen);
+    CHECK(bad.config.hud_scale);
+    CHECK(bad.warnings.size() == 2);
+}

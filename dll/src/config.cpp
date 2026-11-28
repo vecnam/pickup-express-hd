@@ -183,6 +183,24 @@ ConfigResult parse_config(const IniEntries& entries) {
             } else {
                 r.warnings.push_back("log_level inválido: '" + value + "' (usando info)");
             }
+        } else if (key == "widescreen") {
+            const std::string v = to_lower(value);
+            if (v == "hor_plus") {
+                r.config.widescreen = true;
+            } else if (v == "off") {
+                r.config.widescreen = false;
+            } else {
+                r.warnings.push_back("widescreen inválido: '" + value + "' (usando hor_plus)");
+            }
+        } else if (key == "hud") {
+            const std::string v = to_lower(value);
+            if (v == "scale") {
+                r.config.hud_scale = true;
+            } else if (v == "off") {
+                r.config.hud_scale = false;
+            } else {
+                r.warnings.push_back("hud inválido: '" + value + "' (usando scale)");
+            }
         } else if (key == "safe_mode") {
             if (!parse_bool01(value, r.config.safe_mode)) {
                 r.warnings.push_back("safe_mode inválido: '" + value + "' (usando 0)");

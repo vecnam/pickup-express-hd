@@ -47,6 +47,10 @@ anisotropy=16
 vsync=1
 ; limite de FPS: 0 (sem limite) ou de 30 a 1000
 fps_limit=0
+; widescreen: hor_plus (abre a visão para os lados em telas mais largas que 4:3) ou off
+widescreen=hor_plus
+; HUD dos cantos (velocímetro, relógio, jogadores) na escala da resolução: scale ou off
+hud=scale
 ; tecla de screenshot: F1..F12, HOME, END, INSERT, PAUSE ou SCROLL
 screenshot_key=F12
 ; screenshots automáticos, em segundos desde o primeiro device criado (ex.: 5,20,60)

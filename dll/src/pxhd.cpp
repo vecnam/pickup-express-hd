@@ -10,6 +10,7 @@
 #include "capture.hpp"
 #include "config.hpp"
 #include "d3dx9.hpp"  // do d3d8to9: tipos PFN_D3DX* e os três ponteiros globais
+#include "engine_hooks.hpp"
 #include "log.hpp"
 #include "text.hpp"
 #include "version.hpp"
@@ -329,15 +330,16 @@ void on_create8() {
         PXHD_INFO("PickUp Express HD %s (d3d8.dll)", PXHD_VERSION);
         PXHD_INFO("pasta do jogo: %s", to_utf8(dir).c_str());
         for (const std::string& w : cfg.warnings) PXHD_ERROR("pxhd.ini: %s", w.c_str());
-        PXHD_INFO("config: window_mode=%s msaa=%d anisotropy=%u vsync=%d fps_limit=%d screenshot_key=0x%02X autoshot=%u item(ns) log_level=%d safe_mode=%d",
+        PXHD_INFO("config: window_mode=%s msaa=%d anisotropy=%u vsync=%d fps_limit=%d screenshot_key=0x%02X autoshot=%u item(ns) log_level=%d widescreen=%s hud=%s safe_mode=%d",
                   window_mode_name(c.window_mode), c.msaa, c.anisotropy, c.vsync ? 1 : 0, c.fps_limit,
                   c.screenshot_vk, static_cast<unsigned>(c.autoshot_seconds.size()), static_cast<int>(c.log_level),
-                  c.safe_mode ? 1 : 0);
+                  c.widescreen ? "hor_plus" : "off", c.hud_scale ? "scale" : "off", c.safe_mode ? 1 : 0);
         if (c.safe_mode) {
             PXHD_INFO("safe_mode=1: recursos do mod desligados, só a conversão D3D8->D3D9");
         } else {
             g_capture.configure(c.screenshot_vk, c.autoshot_seconds, dir + L"\\screenshots");
             g_pacer = FramePacer(c.fps_limit);
+            install_engine_hooks(c);
             if (c.fps_limit > 0 && timeBeginPeriod(1) == TIMERR_NOERROR) {
                 g_timer_period.active = true;
             }
@@ -370,6 +372,7 @@ void on_device_created(IDirect3DDevice9* device, const D3DPRESENT_PARAMETERS& pp
     PXHD_INFO("device criado (%ux%u, msaa=%d)", pp.BackBufferWidth, pp.BackBufferHeight, static_cast<int>(pp.MultiSampleType));
     g_capture.on_device_created();
     if (g_config.safe_mode || !device) return;
+    engine_set_screen(pp.BackBufferWidth, pp.BackBufferHeight);
 
     D3DCAPS9 caps = {};
     if (SUCCEEDED(device->GetDeviceCaps(&caps)) && (caps.TextureFilterCaps & D3DPTFILTERCAPS_MINFANISOTROPIC)) {

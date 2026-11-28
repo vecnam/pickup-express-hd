@@ -18,6 +18,8 @@ struct Config {
     std::vector<int> autoshot_seconds;  // crescente, sem repetição, de 1 a 3600
     LogLevel log_level = LogLevel::Info;
     bool safe_mode = false;
+    bool widescreen = true;  // Hor+: em telas mais largas que 4:3, abre o campo de visão para os lados
+    bool hud_scale = true;   // HUD na escala da resolução (altura/480), ancorado nas bordas
 };
 
 struct ConfigResult {
