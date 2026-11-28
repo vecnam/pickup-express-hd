@@ -1,0 +1,48 @@
+PickUp Express HD - remaster não oficial do PickUp Express (Gugu Games, 2002)
+=============================================================================
+
+O que vem aqui: só o instalador do mod. Os arquivos do jogo NÃO vêm junto;
+você precisa ter o jogo (versão brasileira) instalado no PC.
+
+COMO INSTALAR
+-------------
+1. Extraia este zip em qualquer pasta (ou dentro da pasta do jogo).
+2. Dê dois cliques em "Instalar PickUp Express HD.exe".
+   - Se o Windows mostrar "O Windows protegeu o computador", clique em
+     "Mais informações" e depois em "Executar assim mesmo".
+3. O instalador procura o jogo sozinho. Se não achar, abre uma janela:
+   escolha a pasta onde está o Pickup.exe.
+4. Ele cria a pasta "Pickup Express HD" ao lado da pasta do jogo.
+   A pasta original do jogo não é alterada.
+5. No fim, aparecem os atalhos "PickUp Express HD" e
+   "PickUp Express HD (janela)" na Área de Trabalho e no menu Iniciar.
+
+PRIMEIRA VEZ NO JOGO
+--------------------
+- Em Configurações > Resolução, escolha a última opção (a do seu monitor).
+- F11 liga e desliga os efeitos de imagem. F12 tira screenshot.
+
+TEXTURAS 2x (OPCIONAL)
+----------------------
+Para as texturas do mundo ficarem 2x mais nítidas, baixe o Real-ESRGAN
+ncnn Vulkan (https://github.com/xinntao/Real-ESRGAN/releases), extraia e
+coloque o realesrgan-ncnn-vulkan.exe e a pasta models ao lado do instalador
+antes de rodar. Sem ele, todo o resto funciona igual.
+
+MULTIPLAYER COM AMIGOS (RADMIN VPN)
+-----------------------------------
+Todos precisam do wsock32.dll na pasta do jogo (a cópia HD já vem com ele).
+Quem joga com o jogo sem o mod pode copiar o wsock32.dll da pasta
+"Pickup Express HD" para a pasta do Pickup.exe dele.
+
+DESINSTALAR
+-----------
+Apague a pasta "Pickup Express HD" e os atalhos. O jogo original continua lá.
+
+SE DER PROBLEMA
+---------------
+- Tela preta ou não abre: use o atalho "(janela)". Se continuar, abra o
+  pxhd.ini da pasta HD e troque safe_mode=0 por safe_mode=1.
+- Lento: no pxhd.ini, troque msaa=4 por msaa=2 (ou 0), ou aperte F11.
+
+Projeto e código: https://github.com/vecnam/pickup-express-hd
