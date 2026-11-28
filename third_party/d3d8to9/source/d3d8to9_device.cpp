@@ -244,9 +244,11 @@ HRESULT STDMETHODCALLTYPE Direct3DDevice8::Present(const RECT *pSourceRect, cons
 {
 	UNREFERENCED_PARAMETER(pDirtyRegion);
 
-	if (pxhd::on_present(ProxyInterface, pDestRect))
-		return D3D_OK;
-	return ProxyInterface->Present(pSourceRect, pDestRect, hDestWindowOverride, nullptr);
+	HRESULT hr = D3D_OK;
+	if (!pxhd::on_present(ProxyInterface, pDestRect))
+		hr = ProxyInterface->Present(pSourceRect, pDestRect, hDestWindowOverride, nullptr);
+	pxhd::after_present(ProxyInterface);
+	return hr;
 }
 HRESULT STDMETHODCALLTYPE Direct3DDevice8::GetBackBuffer(UINT iBackBuffer, D3DBACKBUFFER_TYPE Type, IDirect3DSurface8 **ppBackBuffer)
 {
@@ -660,7 +662,7 @@ HRESULT STDMETHODCALLTYPE Direct3DDevice8::EndScene()
 }
 HRESULT STDMETHODCALLTYPE Direct3DDevice8::Clear(DWORD Count, const D3DRECT *pRects, DWORD Flags, D3DCOLOR Color, float Z, DWORD Stencil)
 {
-	return ProxyInterface->Clear(Count, pRects, Flags, Color, Z, Stencil);
+	return ProxyInterface->Clear(Count, pRects, Flags, pxhd::clear_color(Color), Z, Stencil);
 }
 HRESULT STDMETHODCALLTYPE Direct3DDevice8::SetTransform(D3DTRANSFORMSTATETYPE State, const D3DMATRIX *pMatrix)
 {

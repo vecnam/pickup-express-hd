@@ -20,6 +20,10 @@ public:
     void configure(const PostFxSettings& s);
     // Aplica os efeitos no backbuffer atual (chamado antes do Present).
     void apply(IDirect3DDevice9* device);
+    // Depois do Present: copia de volta para o backbuffer o quadro de antes dos efeitos. O jogo nem sempre
+    // redesenha a tela inteira (a tela de carregamento só redesenha a barra); sem isso, os efeitos se acumulam
+    // quadro a quadro e as partes não redesenhadas vão ficando brancas.
+    void restore(IDirect3DDevice9* device);
     // Libera os recursos (antes de Reset ou ao destruir o device).
     void release();
     DWORD extra_refs(IDirect3DDevice9* device) const;
@@ -36,6 +40,7 @@ private:
     bool active_ = true;
     bool broken_ = false;
     bool key_down_ = false;
+    bool restore_pending_ = false;  // apply desenhou os efeitos e scene_ tem o quadro limpo
     IDirect3DDevice9* owner_ = nullptr;
     UINT w_ = 0, h_ = 0;
     IDirect3DTexture9* scene_ = nullptr;

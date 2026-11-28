@@ -435,6 +435,18 @@ void before_reset(D3DPRESENT_PARAMETERS& pp) {
     log_params("Reset", pp);
 }
 
+// O jogo limpa a tela de verde puro (0x00FF00) e, na tela de carregamento da corrida, só desenha a barra e a
+// prévia do cenário por cima: o fundo fica verde (também no jogo original). Aqui o fundo vira preto.
+D3DCOLOR clear_color(D3DCOLOR color) {
+    if (g_config.safe_mode || (color & 0x00FFFFFF) != 0x0000FF00) return color;
+    return color & 0xFF000000;
+}
+
+// Depois do Present: devolve ao backbuffer o quadro sem os efeitos, para o jogo continuar de onde desenhou.
+void after_present(IDirect3DDevice9* device) {
+    if (!g_config.safe_mode) g_postfx.restore(device);
+}
+
 bool on_present(IDirect3DDevice9* device, const RECT*& dest) {
     if (!g_config.safe_mode && g_msaa_type != D3DMULTISAMPLE_NONE && device && g_msaa_rs != TRUE) {
         device->SetRenderState(D3DRS_MULTISAMPLEANTIALIAS, TRUE);  // o quadro seguinte começa como o jogo espera

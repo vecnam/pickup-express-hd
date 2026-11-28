@@ -240,6 +240,71 @@ void PostFx::draw_quad(IDirect3DDevice9* device, UINT w, UINT h) {
     device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(QuadVertex));
 }
 
+void PostFx::restore(IDirect3DDevice9* device) {
+    if (!restore_pending_) return;
+    restore_pending_ = false;
+    if (!device || device != owner_ || !scene_ || !state_) return;
+    IDirect3DSurface9* bb = nullptr;
+    if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)) || !bb) return;
+    IDirect3DSurface9* rt0 = nullptr;
+    IDirect3DSurface9* ds = nullptr;
+    device->GetRenderTarget(0, &rt0);
+    device->GetDepthStencilSurface(&ds);
+    state_->Capture();
+    if (SUCCEEDED(device->BeginScene())) {
+        device->SetRenderTarget(0, bb);
+        device->SetDepthStencilSurface(nullptr);
+        device->SetVertexShader(nullptr);
+        device->SetPixelShader(nullptr);
+        device->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
+        device->SetTexture(0, scene_);
+        device->SetTexture(1, nullptr);
+        device->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+        device->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+        device->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+        device->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+        device->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+        device->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, FALSE);
+        device->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+        device->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+        device->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+        device->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+        device->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0);
+        device->SetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
+        device->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+        device->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
+        device->SetRenderState(D3DRS_ZENABLE, FALSE);
+        device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+        device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+        device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+        device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+        device->SetRenderState(D3DRS_LIGHTING, FALSE);
+        device->SetRenderState(D3DRS_FOGENABLE, FALSE);
+        device->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+        device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+        device->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+        device->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+        device->SetRenderState(D3DRS_MULTISAMPLEANTIALIAS, FALSE);
+        const float r = static_cast<float>(w_) - 0.5f, b = static_cast<float>(h_) - 0.5f;
+        struct V {
+            float x, y, z, rhw, u, v;
+        };
+        const V q[4] = {{-0.5f, -0.5f, 0.0f, 1.0f, 0.0f, 0.0f},
+                        {r, -0.5f, 0.0f, 1.0f, 1.0f, 0.0f},
+                        {-0.5f, b, 0.0f, 1.0f, 0.0f, 1.0f},
+                        {r, b, 0.0f, 1.0f, 1.0f, 1.0f}};
+        device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(V));
+        device->SetTexture(0, nullptr);
+        device->EndScene();
+    }
+    device->SetRenderTarget(0, rt0 ? rt0 : bb);
+    device->SetDepthStencilSurface(ds);
+    state_->Apply();
+    if (ds) ds->Release();
+    if (rt0) rt0->Release();
+    bb->Release();
+}
+
 void PostFx::apply(IDirect3DDevice9* device) {
     if (!configured_ || broken_ || !device) return;
     handle_key();
@@ -326,6 +391,7 @@ void PostFx::apply(IDirect3DDevice9* device) {
         device->SetTexture(0, nullptr);
         device->SetTexture(1, nullptr);
         device->EndScene();
+        restore_pending_ = true;
     }
 
     if (scene) scene->Release();
