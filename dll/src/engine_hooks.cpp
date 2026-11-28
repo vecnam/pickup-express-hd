@@ -3,6 +3,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <intrin.h>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -215,18 +216,44 @@ constexpr size_t kGtVertexSize = 0x48;
 float& vx(unsigned char* v) { return *reinterpret_cast<float*>(v + 0x8); }
 float& vy(unsigned char* v) { return *reinterpret_cast<float*>(v + 0xC); }
 
-void __fastcall hk_DrawTriangle(void* dev, void*, void* a, void* b, void* c) {
-    if (!g_hud_on || g_scale <= 1.0f || g_depth <= 0 || g_depth > kMaxDepth || !g_frames[g_depth - 1].hud ||
-        !g_screen_w || !g_screen_h) {
-        g_DrawTriangle(dev, nullptr, a, b, c);
-        return;
+// Primitivas que o Pickup.exe manda direto ao GtDevice, sem Blit: as agulhas do velocímetro, do giro e da gasolina
+// (0x437A7E..0x43829A no Pickup.exe) são um triângulo cada, entre BeginPrims (vtable+0x40) e EndPrims (+0x44).
+// Cada bloco aberto pelo exe vira um quadro com âncora própria, decidida pela primeira primitiva.
+// Só as primitivas chamadas pelo próprio exe são ampliadas: dentro de um bloco do exe, o motor também desenha
+// (ex.: o efeito de distorção da tela, via CcClippingRect::ProcessPoly), e isso fica como está.
+using BeginPrims_fn = int(__fastcall*)(void*, void*, void*, int, int);
+using EndPrims_fn = int(__fastcall*)(void*, void*);
+using DrawLine_fn = int(__fastcall*)(void*, void*, void*, void*);
+BeginPrims_fn g_BeginPrims = nullptr;
+EndPrims_fn g_EndPrims = nullptr;
+DrawLine_fn g_DrawLine = nullptr;
+BlitFrame g_direct = {};
+bool g_direct_open = false;
+
+int __fastcall hk_BeginPrims(void* dev, void*, void* states, int a, int b) {
+    if (in_exe(_ReturnAddress())) {
+        g_direct = {nullptr, g_hud_on && !g_blit_depth_on && g_suppress == 0, false, 0.0f, 0.0f};
+        g_direct_open = true;
     }
-    unsigned char v[3][kGtVertexSize];
-    memcpy(v[0], a, kGtVertexSize);
-    memcpy(v[1], b, kGtVertexSize);
-    memcpy(v[2], c, kGtVertexSize);
+    return g_BeginPrims(dev, nullptr, states, a, b);
+}
+
+int __fastcall hk_EndPrims(void* dev, void*) {
+    if (in_exe(_ReturnAddress())) g_direct_open = false;
+    return g_EndPrims(dev, nullptr);
+}
+
+// Quadro de HUD que vale para uma primitiva: o do Blit em curso, ou o bloco direto do exe. nullptr = não ampliar.
+BlitFrame* hud_frame(void* caller) {
+    if (!g_hud_on || g_scale <= 1.0f || !g_screen_w || !g_screen_h) return nullptr;
+    if (g_depth > 0) return g_depth <= kMaxDepth && g_frames[g_depth - 1].hud ? &g_frames[g_depth - 1] : nullptr;
+    if (g_direct_open && g_direct.hud && in_exe(caller)) return &g_direct;
+    return nullptr;
+}
+
+// Amplia n vértices (cópias) a partir da âncora do quadro. Devolve false se o elemento não for HUD de canto.
+bool scale_prim(BlitFrame& f, unsigned char (*v)[kGtVertexSize], int n) {
     const float W = static_cast<float>(g_screen_w), H = static_cast<float>(g_screen_h);
-    BlitFrame& f = g_frames[g_depth - 1];
     if (!f.anchored) {
         f.anchored = true;
         if (g_text > 0) {
@@ -234,16 +261,15 @@ void __fastcall hk_DrawTriangle(void* dev, void*, void* a, void* b, void* c) {
             f.ay = g_text_ay;
         } else {
             float x0 = vx(v[0]), x1 = x0, y0 = vy(v[0]), y1 = y0;
-            for (auto& p : v) {
-                x0 = vx(p) < x0 ? vx(p) : x0;
-                x1 = vx(p) > x1 ? vx(p) : x1;
-                y0 = vy(p) < y0 ? vy(p) : y0;
-                y1 = vy(p) > y1 ? vy(p) : y1;
+            for (int i = 0; i < n; ++i) {
+                x0 = vx(v[i]) < x0 ? vx(v[i]) : x0;
+                x1 = vx(v[i]) > x1 ? vx(v[i]) : x1;
+                y0 = vy(v[i]) < y0 ? vy(v[i]) : y0;
+                y1 = vy(v[i]) > y1 ? vy(v[i]) : y1;
             }
             if (x1 - x0 >= W * 0.95f && y1 - y0 >= H * 0.95f) {
                 f.hud = false;  // cobre a tela inteira (fade, fundo): fica como está
-                g_DrawTriangle(dev, nullptr, a, b, c);
-                return;
+                return false;
             }
             f.ax = hud_anchor((x0 + x1) * 0.5f, W);
             f.ay = hud_anchor((y0 + y1) * 0.5f, H);
@@ -252,20 +278,46 @@ void __fastcall hk_DrawTriangle(void* dev, void*, void* a, void* b, void* c) {
         // pixels fixos: ampliar desarruma o conjunto. Só o HUD encostado nas bordas é ampliado.
         if (f.ax == 0.5f || f.ay == 0.5f) {
             f.hud = false;
-            g_DrawTriangle(dev, nullptr, a, b, c);
-            return;
+            return false;
         }
-        if (g_logged_draws < 12) {
+        if (g_logged_draws < 16) {
             ++g_logged_draws;
             PXHD_DEBUG("HUD: elemento em (%.0f, %.0f) ampliado %.2fx, âncora %.1f/%.1f%s", vx(v[0]), vy(v[0]), g_scale,
-                       f.ax, f.ay, g_text > 0 ? " (texto)" : "");
+                       f.ax, f.ay, g_text > 0 ? " (texto)" : (&f == &g_direct ? " (primitiva do exe)" : ""));
         }
     }
-    for (auto& p : v) {
-        vx(p) = hud_map(vx(p), f.ax, W, g_scale);
-        vy(p) = hud_map(vy(p), f.ay, H, g_scale);
+    if (!f.hud) return false;
+    for (int i = 0; i < n; ++i) {
+        vx(v[i]) = hud_map(vx(v[i]), f.ax, W, g_scale);
+        vy(v[i]) = hud_map(vy(v[i]), f.ay, H, g_scale);
     }
-    g_DrawTriangle(dev, nullptr, v[0], v[1], v[2]);
+    return true;
+}
+
+void __fastcall hk_DrawTriangle(void* dev, void*, void* a, void* b, void* c) {
+    BlitFrame* f = hud_frame(_ReturnAddress());
+    if (!f) {
+        g_DrawTriangle(dev, nullptr, a, b, c);
+        return;
+    }
+    unsigned char v[3][kGtVertexSize];
+    memcpy(v[0], a, kGtVertexSize);
+    memcpy(v[1], b, kGtVertexSize);
+    memcpy(v[2], c, kGtVertexSize);
+    if (scale_prim(*f, v, 3))
+        g_DrawTriangle(dev, nullptr, v[0], v[1], v[2]);
+    else
+        g_DrawTriangle(dev, nullptr, a, b, c);
+}
+
+int __fastcall hk_DrawLine(void* dev, void*, void* a, void* b) {
+    BlitFrame* f = hud_frame(_ReturnAddress());
+    if (!f) return g_DrawLine(dev, nullptr, a, b);
+    unsigned char v[2][kGtVertexSize];
+    memcpy(v[0], a, kGtVertexSize);
+    memcpy(v[1], b, kGtVertexSize);
+    if (scale_prim(*f, v, 2)) return g_DrawLine(dev, nullptr, v[0], v[1]);
+    return g_DrawLine(dev, nullptr, a, b);
 }
 
 std::mutex g_vt_mutex;
@@ -288,6 +340,12 @@ void hook_device(void* device) {
     }
     g_DrawTriangle = reinterpret_cast<DrawTriangle_fn>(vt[0x50 / 4]);
     vt[0x50 / 4] = reinterpret_cast<void*>(&hk_DrawTriangle);
+    g_BeginPrims = reinterpret_cast<BeginPrims_fn>(vt[0x40 / 4]);
+    g_EndPrims = reinterpret_cast<EndPrims_fn>(vt[0x44 / 4]);
+    g_DrawLine = reinterpret_cast<DrawLine_fn>(vt[0x4C / 4]);
+    vt[0x40 / 4] = reinterpret_cast<void*>(&hk_BeginPrims);
+    vt[0x44 / 4] = reinterpret_cast<void*>(&hk_EndPrims);
+    vt[0x4C / 4] = reinterpret_cast<void*>(&hk_DrawLine);
     g_EnableBlitDepth = reinterpret_cast<EnableBlitDepth_fn>(vt[0x54 / 4]);
     g_DisableBlitDepth = reinterpret_cast<DisableBlitDepth_fn>(vt[0x58 / 4]);
     vt[0x54 / 4] = reinterpret_cast<void*>(&hk_EnableBlitDepth);

@@ -10,6 +10,8 @@
 //  - HUD em escala: as chamadas GtDevice::Blit*/Fill vindas do Pickup.exe (e os textos de GtFont::Print*) são
 //    marcadas; os triângulos que elas mandam ao renderizador (GtDevice vtable+0x50, DrawTriangle de GtVertex, com
 //    x em +0x8 e y em +0xC) são ampliados em altura/480 a partir da âncora (canto, borda ou centro) do elemento.
+//  - As agulhas dos mostradores não passam por Blit: o Pickup.exe as manda direto (BeginPrims +0x40, DrawTriangle
+//    +0x50 ou DrawLine +0x4C, EndPrims +0x44). Cada bloco aberto pelo exe ganha uma âncora e é ampliado igual.
 namespace pxhd {
 
 // Instala os ganchos (uma vez). Chamado no primeiro Direct3DCreate8, quando o Cc.dll já está carregado.
