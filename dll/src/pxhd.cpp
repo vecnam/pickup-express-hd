@@ -541,6 +541,30 @@ void before_draw(IDirect3DDevice9* device) {
     }
 }
 
+D3DFORMAT depth_format(D3DFORMAT requested) {
+    if (g_config.safe_mode) return requested;
+    D3DFORMAT out = requested;
+    switch (requested) {
+    case D3DFMT_D16:
+    case D3DFMT_D16_LOCKABLE:
+    case D3DFMT_D24X8:
+        out = D3DFMT_D24X8;
+        break;
+    case D3DFMT_D15S1:
+    case D3DFMT_D24X4S4:
+        out = D3DFMT_D24S8;
+        break;
+    default:
+        break;
+    }
+    static D3DFORMAT last_in = D3DFMT_UNKNOWN;
+    if (requested != last_in) {
+        last_in = requested;
+        PXHD_INFO("Z-buffer: formato pedido %d, usado %d", static_cast<int>(requested), static_cast<int>(out));
+    }
+    return out;
+}
+
 D3DMULTISAMPLE_TYPE depth_stencil_msaa(UINT width, UINT height, D3DFORMAT format, D3DMULTISAMPLE_TYPE requested) {
     (void)format;
     if (g_config.safe_mode || requested != D3DMULTISAMPLE_NONE || g_msaa_type == D3DMULTISAMPLE_NONE) {

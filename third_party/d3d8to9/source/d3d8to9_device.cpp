@@ -423,7 +423,10 @@ HRESULT STDMETHODCALLTYPE Direct3DDevice8::CreateDepthStencilSurface(UINT Width,
 
 	IDirect3DSurface9 *SurfaceInterface = nullptr;
 
-	const HRESULT hr = ProxyInterface->CreateDepthStencilSurface(Width, Height, Format, MultiSample, 0, ZBufferDiscarding, &SurfaceInterface, nullptr);
+	const D3DFORMAT Wanted = pxhd::depth_format(Format);
+	HRESULT hr = ProxyInterface->CreateDepthStencilSurface(Width, Height, Wanted, MultiSample, 0, ZBufferDiscarding, &SurfaceInterface, nullptr);
+	if (FAILED(hr) && Wanted != Format)
+		hr = ProxyInterface->CreateDepthStencilSurface(Width, Height, Format, MultiSample, 0, ZBufferDiscarding, &SurfaceInterface, nullptr);
 	if (FAILED(hr))
 		return hr;
 

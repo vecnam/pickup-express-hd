@@ -27,6 +27,10 @@ void before_draw(IDirect3DDevice9* device);
 D3DCOLOR clear_color(D3DCOLOR color);
 // Depois de cada Present (também quando on_present já apresentou).
 void after_present(IDirect3DDevice9* device);
+// Formato do Z-buffer: os de 16 bits (ou menos) viram 24 bits. O motor grava z = 1 - 1/w, que junta tudo o que
+// está longe perto de 1.0; com 16 bits, superfícies próximas (placa na frente da cerca viva) empatam na
+// profundidade e aparece uma faixa do que está atrás. Se a placa de vídeo recusar, o d3d8to9 usa o pedido.
+D3DFORMAT depth_format(D3DFORMAT requested);
 // Ajusta o MultiSample de depth/stencil avulso para casar com o backbuffer.
 D3DMULTISAMPLE_TYPE depth_stencil_msaa(UINT width, UINT height, D3DFORMAT format, D3DMULTISAMPLE_TYPE requested);
 // Emula LockRect/UnlockRect em backbuffer MSAA via staging + quad 1:1.
