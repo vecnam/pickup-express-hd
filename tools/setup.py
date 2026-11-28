@@ -1,7 +1,8 @@
-"""Cria a cópia "Pickup Express HD" a partir da pasta original do jogo.
+r"""Cria a cópia "Pickup Express HD" a partir da pasta original do jogo.
 
 Uso:
-    python tools/setup.py --game "C:\\caminho\\Pickup Express" [--out PASTA] [--dll CAMINHO] [--resolution LxA] [--force]
+    python tools/setup.py --game "C:\caminho\Pickup Express" [--out PASTA] [--dll CAMINHO] [--resolution LxA]
+                          [--upscaler realesrgan-ncnn-vulkan.exe] [--force]
 
 Nunca grava nada na pasta original.
 """
@@ -20,6 +21,9 @@ if __package__ in (None, ""):
 
 from tools.patch_exe import patch_exe, primary_resolution, resolution_entries  # noqa: E402
 from tools.pe import MACHINE_I386, pe_exports, pe_machine, sha256_file  # noqa: E402
+from tools.res_images import make_res_images  # noqa: E402
+from tools.upscale import upscale_dir  # noqa: E402
+from tools.gti import GtiError  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_DLL = REPO / "build" / "Release" / "d3d8.dll"
@@ -200,7 +204,8 @@ def patch_copy_exe(out_dir: Path, entries: list[tuple[int, int]]) -> str:
 def run_setup(game_dir: Path, out_dir: Path, dll: Path, force: bool,
               expected: dict[str, str] = KNOWN_FILES,
               resolution: tuple[int, int] | None = None,
-              fix_dll: Path | None = DEFAULT_FIX_DLL) -> list[str]:
+              fix_dll: Path | None = DEFAULT_FIX_DLL,
+              upscaler: Path | None = None) -> list[str]:
     """Cria a cópia e devolve as linhas do relatório. Levanta SetupError se algo impedir."""
     game_dir, out_dir = Path(game_dir), Path(out_dir)
     if not game_dir.is_dir():
@@ -224,10 +229,25 @@ def run_setup(game_dir: Path, out_dir: Path, dll: Path, force: bool,
         shutil.rmtree(out_dir, onexc=_make_writable_and_retry)
     copy_game(game_dir, out_dir)
     exe_hash = patch_copy_exe(out_dir, entries)
+    try:
+        res_line = "imagens do menu de resolução: " + ", ".join(make_res_images(game_dir, out_dir, entries))
+    except (GtiError, OSError) as e:
+        res_line = f"imagens do menu de resolução: NÃO geradas ({e})"
     dll_hash = install_dll(dll, out_dir)
     fix_line = install_fix_dll(fix_dll, out_dir)
     write_ini(out_dir, preserved_ini)
     launchers = write_launchers(out_dir)
+    if upscaler is None:
+        tex_line = "texturas: originais (sem --upscaler; ver README)"
+    elif not Path(upscaler).is_file():
+        tex_line = f"texturas: originais ({upscaler} não existe)"
+    else:
+        try:
+            done = upscale_dir(game_dir, out_dir, Path(upscaler))
+            ok = sum(1 for r in done if r.startswith("ok"))
+            tex_line = f"texturas: {ok} do mundo 3D ampliadas 2x com Real-ESRGAN (detalhes em upscale-report.txt)"
+        except RuntimeError as e:
+            tex_line = f"texturas: originais (upscale falhou: {e})"
     res_list = ", ".join(f"{w}x{h}" for w, h in entries)
     report = [
         f"PickUp Express HD: setup em {dt.datetime.now():%Y-%m-%d %H:%M:%S}",
@@ -238,6 +258,8 @@ def run_setup(game_dir: Path, out_dir: Path, dll: Path, force: bool,
         f"Pickup.exe patcheado (LAA): SHA-256 {exe_hash}",
         f"d3d8.dll: {Path(dll).resolve()} (SHA-256 {dll_hash})",
         fix_line,
+        res_line,
+        tex_line,
         "pxhd.ini: " + ("mantido da instalação anterior" if preserved_ini is not None else "padrão"),
         "atalhos: " + ", ".join(launchers),
     ]
@@ -252,13 +274,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dll", type=Path, default=DEFAULT_DLL, help="d3d8.dll compilado (padrão: build/Release/d3d8.dll)")
     parser.add_argument("--fix-dll", type=Path, default=DEFAULT_FIX_DLL,
                         help="wsock32.dll de correções (padrão: build-netlog/Release/wsock32.dll)")
+    parser.add_argument("--upscaler", type=Path, default=os.environ.get("PXHD_UPSCALER") or None,
+                        help="realesrgan-ncnn-vulkan.exe para ampliar as texturas 2x (padrão: variável PXHD_UPSCALER)")
     parser.add_argument("--resolution", help="resolução nativa LxA (padrão: monitor principal)")
     parser.add_argument("--force", action="store_true", help="recria a cópia se ela já existir (mantém o pxhd.ini)")
     args = parser.parse_args(argv)
     out_dir = args.out or args.game.resolve().parent / DEFAULT_OUT_NAME
     try:
         res = parse_resolution(args.resolution) if args.resolution is not None else None
-        report = run_setup(args.game, out_dir, args.dll, args.force, resolution=res, fix_dll=args.fix_dll)
+        report = run_setup(args.game, out_dir, args.dll, args.force, resolution=res, fix_dll=args.fix_dll,
+                           upscaler=Path(args.upscaler) if args.upscaler else None)
     except SetupError as e:
         print(f"ERRO: {e}", file=sys.stderr)
         return 2
