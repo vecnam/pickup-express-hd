@@ -35,6 +35,7 @@ add_library(pxhd_core STATIC
   src/video.cpp
   src/hud_math.cpp
   src/engine_hooks.cpp
+  src/postfx.cpp
 )
 target_include_directories(pxhd_core PUBLIC src)
 target_compile_definitions(pxhd_core PUBLIC UNICODE _UNICODE)

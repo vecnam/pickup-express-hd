@@ -22,6 +22,7 @@ if __package__ in (None, ""):
 from tools.patch_exe import patch_exe, primary_resolution, resolution_entries  # noqa: E402
 from tools.pe import MACHINE_I386, pe_exports, pe_machine, sha256_file  # noqa: E402
 from tools.res_images import make_res_images  # noqa: E402
+from tools.pow2fix import fix_dir as fix_pow2_images  # noqa: E402
 from tools.upscale import upscale_dir  # noqa: E402
 from tools.gti import GtiError  # noqa: E402
 
@@ -55,6 +56,14 @@ fps_limit=0
 widescreen=hor_plus
 ; HUD dos cantos (velocímetro, relógio, jogadores) na escala da resolução: scale ou off
 hud=scale
+; efeitos do mod (nitidez, bloom, vibrância, contraste): 0 ou 1, e a tecla que liga e desliga durante o jogo
+effects=1
+effects_key=F11
+; intensidade de cada efeito, de 0 a 100
+sharpen=60
+bloom=25
+vibrance=20
+contrast=15
 ; tecla de screenshot: F1..F12, HOME, END, INSERT, PAUSE ou SCROLL
 screenshot_key=F12
 ; screenshots automáticos, em segundos desde o primeiro device criado (ex.: 5,20,60)
@@ -233,6 +242,7 @@ def run_setup(game_dir: Path, out_dir: Path, dll: Path, force: bool,
         res_line = "imagens do menu de resolução: " + ", ".join(make_res_images(game_dir, out_dir, entries))
     except (GtiError, OSError) as e:
         res_line = f"imagens do menu de resolução: NÃO geradas ({e})"
+    pow2_line = f"imagens 2D fora de potência de 2 corrigidas: {len(fix_pow2_images(out_dir))}"
     dll_hash = install_dll(dll, out_dir)
     fix_line = install_fix_dll(fix_dll, out_dir)
     write_ini(out_dir, preserved_ini)
@@ -259,6 +269,7 @@ def run_setup(game_dir: Path, out_dir: Path, dll: Path, force: bool,
         f"d3d8.dll: {Path(dll).resolve()} (SHA-256 {dll_hash})",
         fix_line,
         res_line,
+        pow2_line,
         tex_line,
         "pxhd.ini: " + ("mantido da instalação anterior" if preserved_ini is not None else "padrão"),
         "atalhos: " + ", ".join(launchers),

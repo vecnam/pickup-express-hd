@@ -201,6 +201,26 @@ ConfigResult parse_config(const IniEntries& entries) {
             } else {
                 r.warnings.push_back("hud inválido: '" + value + "' (usando scale)");
             }
+        } else if (key == "effects") {
+            if (!parse_bool01(value, r.config.effects)) {
+                r.warnings.push_back("effects inválido: '" + value + "' (usando 1)");
+            }
+        } else if (key == "effects_key") {
+            unsigned vk = 0;
+            if (parse_vk_name(value, vk)) {
+                r.config.effects_vk = vk;
+            } else {
+                r.warnings.push_back("effects_key inválida: '" + value + "' (usando F11)");
+            }
+        } else if (key == "sharpen" || key == "bloom" || key == "vibrance" || key == "contrast") {
+            int v = 0;
+            int& dst = key == "sharpen" ? r.config.sharpen : key == "bloom" ? r.config.bloom
+                     : key == "vibrance" ? r.config.vibrance : r.config.contrast;
+            if (parse_int(value, v) && v >= 0 && v <= 100) {
+                dst = v;
+            } else {
+                r.warnings.push_back(key + " inválido: '" + value + "' (use de 0 a 100)");
+            }
         } else if (key == "safe_mode") {
             if (!parse_bool01(value, r.config.safe_mode)) {
                 r.warnings.push_back("safe_mode inválido: '" + value + "' (usando 0)");

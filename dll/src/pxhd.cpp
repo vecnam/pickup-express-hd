@@ -11,6 +11,7 @@
 #include "config.hpp"
 #include "d3dx9.hpp"  // do d3d8to9: tipos PFN_D3DX* e os três ponteiros globais
 #include "engine_hooks.hpp"
+#include "postfx.hpp"
 #include "log.hpp"
 #include "text.hpp"
 #include "version.hpp"
@@ -22,6 +23,7 @@ namespace {
 std::once_flag g_once;
 Config g_config;
 Capture g_capture;
+PostFx g_postfx;
 FramePacer g_pacer(0);
 
 IDirect3D9* g_d3d9 = nullptr;
@@ -340,6 +342,14 @@ void on_create8() {
             g_capture.configure(c.screenshot_vk, c.autoshot_seconds, dir + L"\\screenshots");
             g_pacer = FramePacer(c.fps_limit);
             install_engine_hooks(c);
+            PostFxSettings fx;
+            fx.enabled = c.effects;
+            fx.toggle_vk = c.effects_vk;
+            fx.sharpen = c.sharpen / 100.0f;
+            fx.bloom = c.bloom / 100.0f;
+            fx.vibrance = c.vibrance / 100.0f;
+            fx.contrast = c.contrast / 100.0f;
+            g_postfx.configure(fx);
             if (c.fps_limit > 0 && timeBeginPeriod(1) == TIMERR_NOERROR) {
                 g_timer_period.active = true;
             }
@@ -404,6 +414,7 @@ void on_device_created(IDirect3DDevice9* device, const D3DPRESENT_PARAMETERS& pp
 }
 
 void before_reset(D3DPRESENT_PARAMETERS& pp) {
+    g_postfx.release();
     release_aux_swap();
     release_msaa_staging();
     g_last_win_w = 0;
@@ -423,6 +434,7 @@ void before_reset(D3DPRESENT_PARAMETERS& pp) {
 }
 
 bool on_present(IDirect3DDevice9* device, const RECT*& dest) {
+    if (!g_config.safe_mode) g_postfx.apply(device);
     g_capture.on_present(device);
     if (g_config.safe_mode) return false;
 
@@ -622,6 +634,7 @@ bool unlock_msaa_surface(IDirect3DDevice9* device, IDirect3DSurface9* surface) {
 DWORD device_extra_refs(IDirect3DDevice9* device) {
     DWORD refs = 0;
     if (g_aux_swap && g_aux_owner == device) ++refs;
+    refs += g_postfx.extra_refs(device);
     if (g_msaa_owner == device) {
         if (g_msaa_resolved) ++refs;
         if (g_msaa_sys) ++refs;
@@ -631,6 +644,7 @@ DWORD device_extra_refs(IDirect3DDevice9* device) {
 }
 
 void on_device_releasing(IDirect3DDevice9* device) {
+    if (g_postfx.owner() == device) g_postfx.release();
     if (g_aux_owner == device) release_aux_swap();
     if (g_msaa_owner == device) release_msaa_staging();
 }

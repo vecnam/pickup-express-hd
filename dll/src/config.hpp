@@ -20,6 +20,12 @@ struct Config {
     bool safe_mode = false;
     bool widescreen = true;  // Hor+: em telas mais largas que 4:3, abre o campo de visão para os lados
     bool hud_scale = true;   // HUD na escala da resolução (altura/480), ancorado nas bordas
+    bool effects = true;           // pós-processamento do mod (nitidez, bloom, vibrância, contraste)
+    unsigned effects_vk = 0x7A;    // VK_F11: liga e desliga os efeitos
+    int sharpen = 60;              // 0..100
+    int bloom = 25;                // 0..100
+    int vibrance = 20;             // 0..100
+    int contrast = 15;             // 0..100
 };
 
 struct ConfigResult {

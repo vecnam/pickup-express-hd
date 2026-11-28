@@ -130,3 +130,14 @@ TEST(config_widescreen_and_hud) {
     CHECK(bad.config.hud_scale);
     CHECK(bad.warnings.size() == 2);
 }
+
+TEST(config_effects) {
+    const auto d = parse_config({});
+    CHECK(d.config.effects && d.config.effects_vk == 0x7A);
+    CHECK(d.config.sharpen == 60 && d.config.bloom == 25 && d.config.vibrance == 20 && d.config.contrast == 15);
+    const auto r = parse_config({{"effects", "0"}, {"effects_key", "F9"}, {"sharpen", "100"}, {"bloom", "0"}});
+    CHECK(!r.config.effects && r.config.effects_vk == 0x78 && r.config.sharpen == 100 && r.config.bloom == 0);
+    CHECK(r.warnings.empty());
+    const auto bad = parse_config({{"sharpen", "101"}, {"effects", "sim"}});
+    CHECK(bad.config.sharpen == 60 && bad.config.effects && bad.warnings.size() == 2);
+}

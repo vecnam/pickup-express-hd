@@ -42,7 +42,8 @@ TEST(smoke_device_autoshot_and_log) {
     DeleteFileW(shot.c_str());
     {
         std::ofstream ini(dir + L"\\pxhd.ini", std::ios::binary);
-        ini << "[pxhd]\r\nmsaa=4\r\nfps_limit=30\r\nautoshot=1\r\nlog_level=debug\r\n";
+        // effects=0: o teste confere a cor exata de pixels no screenshot
+        ini << "[pxhd]\r\nmsaa=4\r\nfps_limit=30\r\nautoshot=1\r\nlog_level=debug\r\neffects=0\r\n";
     }
     pxhd::on_create8();
 
