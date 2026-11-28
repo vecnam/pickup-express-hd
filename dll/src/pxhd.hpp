@@ -21,6 +21,8 @@ DWORD min_filter(DWORD value);
 DWORD max_anisotropy(DWORD value);
 // Mantém D3DRS_MULTISAMPLEANTIALIAS ligado quando o backbuffer usa MSAA.
 DWORD render_state(D3DRENDERSTATETYPE state, DWORD value);
+// Antes de cada Draw*: desliga o MSAA enquanto o jogo desenha 2D (ver engine_drawing_2d) e religa no 3D.
+void before_draw(IDirect3DDevice9* device);
 // Ajusta o MultiSample de depth/stencil avulso para casar com o backbuffer.
 D3DMULTISAMPLE_TYPE depth_stencil_msaa(UINT width, UINT height, D3DFORMAT format, D3DMULTISAMPLE_TYPE requested);
 // Emula LockRect/UnlockRect em backbuffer MSAA via staging + quad 1:1.

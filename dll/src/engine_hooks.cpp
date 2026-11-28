@@ -324,7 +324,7 @@ std::mutex g_vt_mutex;
 std::vector<void**> g_patched_vtables;
 
 void hook_device(void* device) {
-    if (!device || !g_cfg.hud_scale) return;
+    if (!device) return;
     void** vt = *static_cast<void***>(device);
     std::lock_guard<std::mutex> lock(g_vt_mutex);
     for (void** done : g_patched_vtables)
@@ -353,8 +353,9 @@ void hook_device(void* device) {
     VirtualProtect(vt, sizeof(void*) * (kLastSlot + 1), old, &old);
     FlushInstructionCache(GetCurrentProcess(), vt, sizeof(void*) * (kLastSlot + 1));
     g_patched_vtables.push_back(vt);
-    g_hud_on = true;
-    PXHD_INFO("HUD em escala: vtable do GtDevice %p com %d entradas Blit/Fill marcadas", vt, kLastSlot - kFirstSlot + 1);
+    g_hud_on = g_cfg.hud_scale;
+    PXHD_INFO("vtable do GtDevice %p: %d entradas Blit/Fill marcadas (HUD em escala: %s)", vt, kLastSlot - kFirstSlot + 1,
+              g_cfg.hud_scale ? "sim" : "não");
 }
 
 // Pontos em que o Pickup.exe entrega um GtDevice*.
@@ -437,9 +438,11 @@ void install_engine_hooks(const Config& config) {
             hook(exe, "?SetWindow@CcCamera@@QAEHMMMM@Z", &hk_SetWindow, g_SetWindow, n);
             hook(exe, "??0CcCamera@@QAE@XZ", &hk_CameraCtor, g_CameraCtor, n);
         }
+        // Os pontos que entregam o GtDevice são ligados sempre: a marcação dos Blit também serve para o MSAA
+        // (engine_drawing_2d), mesmo com hud=off.
+        hook(exe, "?SetDevice@CcCamera@@QAEXPAVGtDevice@@@Z", &hk_SetDevice, g_SetDevice, n);
+        hook(exe, "??0GtFont@@QAE@PAVGtDevice@@PAD@Z", &hk_FontCtor, g_FontCtor, n);
         if (config.hud_scale) {
-            hook(exe, "?SetDevice@CcCamera@@QAEXPAVGtDevice@@@Z", &hk_SetDevice, g_SetDevice, n);
-            hook(exe, "??0GtFont@@QAE@PAVGtDevice@@PAD@Z", &hk_FontCtor, g_FontCtor, n);
             hook(exe, "?Print@GtFont@@QAEXMMPAD@Z", &hk_Print, g_Print, n);
             hook(exe, "?Printf@GtFont@@QAAXMMPADZZ", &hk_Printf, g_Printf, n);
             hook(exe, "?PrintDepth@GtFont@@QAEXMMMMPAD@Z", &hk_PrintDepth, g_PrintDepth, n);
@@ -448,6 +451,8 @@ void install_engine_hooks(const Config& config) {
                   config.widescreen ? "hor_plus" : "off", config.hud_scale ? "scale" : "off");
     });
 }
+
+bool engine_drawing_2d() { return g_depth > 0 || g_direct_open; }
 
 void engine_set_screen(UINT width, UINT height) {
     g_screen_w = width;

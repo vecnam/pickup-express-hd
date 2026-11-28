@@ -14,6 +14,7 @@ Origem e commit: ver `UPSTREAM.md`. Toda mudança só chama funções de `dll/sr
 | `source/d3d8to9_device.cpp` | `Direct3DDevice8::Reset`, depois de `ConvertPresentParameters` | `pxhd::before_reset(PresentParams);` + nova tentativa sem MSAA se `Reset` falhar e `pxhd::on_device_created` se suceder |
 | `source/d3d8to9_device.cpp` | `Direct3DDevice8::Present`, antes do `return` | `if (pxhd::on_present(ProxyInterface, pDestRect)) return D3D_OK;` |
 | `source/d3d8to9_device.cpp` | `Direct3DDevice8::CreateDepthStencilSurface` | `MultiSample = pxhd::depth_stencil_msaa(Width, Height, Format, MultiSample);` |
+| `source/d3d8to9_device.cpp` | `DrawPrimitive`, `DrawIndexedPrimitive`, `DrawPrimitiveUP`, `DrawIndexedPrimitiveUP`, depois de `ApplyClipPlanes()` | `pxhd::before_draw(ProxyInterface);` (MSAA desligado no 2D) |
 | `source/d3d8to9_device.cpp` | `Direct3DDevice8::SetRenderState` (`default`) | `pxhd::render_state(State, Value)` |
 | `source/d3d8to9_device.cpp` | `Direct3DDevice8::SetTextureStageState` (`MINFILTER` e `MAXANISOTROPY`) | `pxhd::min_filter(Value)` (gravando `D3DSAMP_MAXANISOTROPY` se virar `ANISOTROPIC`) e `pxhd::max_anisotropy(Value)` |
 | `source/d3d8to9_surface.cpp` | includes, `LockRect` e `UnlockRect` | `#include "pxhd.hpp"` e fallback `pxhd::lock_msaa_surface` / `pxhd::unlock_msaa_surface` quando `LockRect` falha em surface MSAA |

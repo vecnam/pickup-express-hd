@@ -17,6 +17,9 @@ namespace pxhd {
 // Instala os ganchos (uma vez). Chamado no primeiro Direct3DCreate8, quando o Cc.dll já está carregado.
 void install_engine_hooks(const Config& config);
 
+// O jogo está desenhando 2D agora (dentro de um GtDevice::Blit*/Fill ou de um bloco de primitivas do Pickup.exe)?
+bool engine_drawing_2d();
+
 // Tamanho da tela em que o jogo desenha o HUD (o backbuffer pedido pelo jogo).
 void engine_set_screen(UINT width, UINT height);
 

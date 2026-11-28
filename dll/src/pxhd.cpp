@@ -35,6 +35,7 @@ bool g_borderless_active = false;
 bool g_borderless_verified = false;
 bool g_windowed = true;
 D3DMULTISAMPLE_TYPE g_msaa_type = D3DMULTISAMPLE_NONE;
+DWORD g_msaa_rs = TRUE;  // último D3DRS_MULTISAMPLEANTIALIAS gravado no device
 D3DSWAPEFFECT g_swap_effect = D3DSWAPEFFECT_DISCARD;
 UINT g_src_w = 0;
 UINT g_src_h = 0;
@@ -376,6 +377,7 @@ void on_device_created(IDirect3DDevice9* device, const D3DPRESENT_PARAMETERS& pp
     release_aux_swap();
     release_msaa_staging();
     g_logged_msaa_lock = false;
+    g_msaa_rs = TRUE;
     g_last_win_w = 0;
     g_last_win_h = 0;
     g_last_dest = {};
@@ -434,6 +436,10 @@ void before_reset(D3DPRESENT_PARAMETERS& pp) {
 }
 
 bool on_present(IDirect3DDevice9* device, const RECT*& dest) {
+    if (!g_config.safe_mode && g_msaa_type != D3DMULTISAMPLE_NONE && device && g_msaa_rs != TRUE) {
+        device->SetRenderState(D3DRS_MULTISAMPLEANTIALIAS, TRUE);  // o quadro seguinte começa como o jogo espera
+        g_msaa_rs = TRUE;
+    }
     if (!g_config.safe_mode) g_postfx.apply(device);
     g_capture.on_present(device);
     if (g_config.safe_mode) return false;
@@ -505,9 +511,22 @@ DWORD max_anisotropy(DWORD value) {
 
 DWORD render_state(D3DRENDERSTATETYPE state, DWORD value) {
     if (!g_config.safe_mode && g_msaa_type != D3DMULTISAMPLE_NONE && state == D3DRS_MULTISAMPLEANTIALIAS) {
+        g_msaa_rs = TRUE;
         return TRUE;
     }
     return value;
+}
+
+// MSAA só no 3D. Nas imagens 2D (menu, HUD, textos), as emendas entre os pedaços de 256 px de uma imagem grande
+// ficam com amostras parciais, e a textura lida no centro do pixel cai fora do pedaço: com endereçamento WRAP, vem
+// a cor do lado oposto e aparece uma linha fina (no menu, nas colunas 256 e 512). Sem MSAA no 2D não há emenda.
+void before_draw(IDirect3DDevice9* device) {
+    if (g_config.safe_mode || g_msaa_type == D3DMULTISAMPLE_NONE || !device) return;
+    const DWORD want = engine_drawing_2d() ? FALSE : TRUE;
+    if (want != g_msaa_rs) {
+        device->SetRenderState(D3DRS_MULTISAMPLEANTIALIAS, want);
+        g_msaa_rs = want;
+    }
 }
 
 D3DMULTISAMPLE_TYPE depth_stencil_msaa(UINT width, UINT height, D3DFORMAT format, D3DMULTISAMPLE_TYPE requested) {
